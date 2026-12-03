@@ -6,7 +6,7 @@ bin=$1
 upstream=$2
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-compiler=(cc -std=c11 -I"$root/Native/Sources/FoundationABI/include" -L"$bin" "-Wl,-rpath,$bin")
+compiler=("${CC:-clang}" -std=gnu11 -include strings.h -I"$root/Native/Sources/FoundationABI/include" -L"$bin" "-Wl,-rpath,$bin")
 for name in string_test file_test node_test; do
     "${compiler[@]}" "$upstream/corec/tests/$name.c" -lMatroskaNative -o "$work/$name"
     "$work/$name" > "$work/$name.log"

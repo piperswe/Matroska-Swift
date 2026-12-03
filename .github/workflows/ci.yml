@@ -1,0 +1,36 @@
+name: Matroska
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'macOS'
+        run: echo "DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer" >> "$GITHUB_ENV"
+      - uses: swift-actions/setup-swift@v2
+        if: runner.os == 'Linux'
+        with:
+          swift-version: "6.1"
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xsltproc zlib1g-dev
+      - run: swift test
+      - run: swift test -c release
+      - run: swift build -c release --package-path Native
+      - name: Test public C clients and schema generators
+        shell: bash
+        run: |
+          upstream="$RUNNER_TEMP/foundation"
+          Tests/Integration/fetch-reference.sh "$upstream"
+          Tests/Integration/native.sh "$(swift build -c release --package-path Native --show-bin-path)" "$upstream"
+          Tests/Integration/schema.sh "$(swift build -c release --show-bin-path)" "$upstream"
+  simulators:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: Tests/Integration/simulators.sh
