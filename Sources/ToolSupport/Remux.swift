@@ -39,7 +39,7 @@ func remux(_ originals: [ClusterLayout], document: MatroskaDocument, tracks: [Tr
     for cluster in originals {
         for var slot in cluster.children {
             guard let item = slot.node.id == 0xA3 ? slot.node : slot.node[0xA1] else { continue }
-            let bytes = try document.reader.source.exactly(at: item.header.dataPosition, count: Int(min(11, item.header.size ?? 0)))
+            let bytes = try document.blockPrefix(of: item)
             let field = try VInt(bytes)
             guard bytes.count >= field.width + 3 else { throw WireError("Incomplete block header", at: item.header.position) }
             guard enabled.contains(field.value) else { continue }

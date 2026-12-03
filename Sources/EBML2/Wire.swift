@@ -21,12 +21,19 @@ public struct VInt: Equatable, Sendable {
     public static func mask(_ width: Int) -> UInt64 {
         (1...8).contains(width) ? (UInt64(1) << (7 * width)) - 1 : 0
     }
-    public init(_ bytes: some Collection<UInt8>) throws {
-        guard let first = bytes.first, first != 0 else { throw WireError("Missing VINT marker") }
+    @inlinable public init(_ bytes: some Collection<UInt8>) throws {
+        var iterator = bytes.makeIterator()
+        try self.init(reading: &iterator)
+    }
+    @inlinable init(reading iterator: inout some IteratorProtocol<UInt8>) throws {
+        guard let first = iterator.next(), first != 0 else { throw WireError("Missing VINT marker") }
         width = first.leadingZeroBitCount + 1
-        let prefix = bytes.prefix(width)
-        guard prefix.count == width else { throw WireError("Truncated VINT") }
-        value = prefix.reduce(0) { ($0 << 8) | UInt64($1) } & Self.mask(width)
+        var value = UInt64(first & (UInt8.max >> width))
+        for _ in 1..<width {
+            guard let byte = iterator.next() else { throw WireError("Truncated VINT") }
+            value = (value << 8) | UInt64(byte)
+        }
+        self.value = value
     }
     public static func encode(_ value: UInt64?, width: Int? = nil, reserveUnknown: Bool = true) throws -> Data {
         let minimum = value.flatMap { number in (1...8).first { fits(number, $0, reserveUnknown) } }

@@ -20,14 +20,15 @@ public struct EBMLReader {
     public func header(at position: UInt64, before limit: UInt64) throws -> ElementHeader {
         guard position < limit, limit <= source.length else { throw WireError("Missing header", at: position) }
         let bytes = try source.exactly(at: position, count: Int(min(12, limit - position)))
-        let id = try VInt(bytes)
+        var iterator = bytes.makeIterator()
+        let id = try VInt(reading: &iterator)
         guard id.width <= 4 else { throw WireError("Invalid element ID", at: position) }
-        let size = try VInt(bytes.dropFirst(id.width))
+        let size = try VInt(reading: &iterator)
         let start = position + UInt64(id.width + size.width)
-        guard size.isUnknownSize || size.value <= limit - start else { throw WireError("Element exceeds parent", at: position) }
-        return ElementHeader(id: bytes.prefix(id.width).reduce(0) { $0 << 8 | UInt32($1) },
-                             position: position, dataPosition: start, size: size.isUnknownSize ? nil : size.value,
-                             sizeWidth: size.width)
+        let length = size.isUnknownSize ? nil : size.value
+        if let length, length > limit - start { throw WireError("Element exceeds parent", at: position) }
+        let elementID = UInt32(id.value) | (1 << (7 * id.width))
+        return ElementHeader(id: elementID, position: position, dataPosition: start, size: length, sizeWidth: size.width)
     }
 
     /// Scans headers in document order; leaf payloads remain in the source until requested.
@@ -36,7 +37,7 @@ public struct EBMLReader {
                      rejectedLeafEnd: (ElementHeader) throws -> UInt64? = { _ in nil },
                      onSkipped: (Range<UInt64>) throws -> Void = { _ in }, _ visit: (ElementEvent) throws -> Void) throws {
         var offset: UInt64 = 0
-        var stack: [(element: ElementHeader, limit: UInt64)] = []
+        var stack: [(element: ElementHeader, limit: UInt64, knownChildrenOnly: Bool)] = []
         while offset < source.length {
             while let frame = stack.last, frame.limit == offset {
                 stack.removeLast()
@@ -44,12 +45,13 @@ public struct EBMLReader {
             }
             let limit = stack.last?.limit ?? source.length
             let next: ElementHeader
+            let definition: ElementDefinition?
             do {
                 next = try header(at: offset, before: limit)
+                definition = schema.elements[next.id]
                 if recovering {
-                    let definition = schema.elements[next.id]
                     guard validSize(next, definition) else { throw WireError("Invalid element size", at: offset) }
-                    if let parent = stack.last, stack.contains(where: { knownChildrenOnlyIn.contains($0.element.id) }) {
+                    if let parent = stack.last, parent.knownChildrenOnly {
                         let closesUnknownParent = parent.element.size == nil && definition != nil
                         guard definition != nil, closesUnknownParent || schema.allows(next.id, under: parent.element.id) else {
                             throw WireError("Unexpected child", at: offset)
@@ -60,7 +62,7 @@ public struct EBMLReader {
                 guard recovering else { throw error }
                 let parents = stack.reversed().prefix { $0.element.size == nil }
                 let allowed = parents.map { $0.element.id } + stack.reversed().dropFirst(parents.count).prefix(1).map { $0.element.id }
-                let strict = stack.contains { knownChildrenOnlyIn.contains($0.element.id) }
+                let strict = stack.last?.knownChildrenOnly == true
                 let ancestors = strict ? stack.dropLast().map { ($0.element.id, $0.limit) } : []
                 let resumed = try resynchronize(after: offset, before: limit, parents: allowed, ancestors: ancestors,
                                                 rootAllowed: parents.count == stack.count)
@@ -73,11 +75,12 @@ public struct EBMLReader {
                 stack.removeLast()
                 try visit(.end(frame.element, offset))
             }
-            if schema.elements[next.id]?.kind == .master {
+            if definition?.kind == .master {
                 guard stack.count < maxDepth else { throw WireError("Nesting limit exceeded", at: offset) }
                 let end = next.size.map { next.dataPosition + $0 } ?? stack.last?.limit ?? source.length
                 try visit(.begin(next))
-                stack.append((next, end))
+                let strict = stack.last?.knownChildrenOnly == true || knownChildrenOnlyIn.contains(next.id)
+                stack.append((next, end, strict))
                 offset = next.dataPosition
             } else {
                 guard let size = next.size else { throw WireError("Unknown size on a leaf", at: offset) }
