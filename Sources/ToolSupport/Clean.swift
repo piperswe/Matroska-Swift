@@ -215,13 +215,14 @@ private struct SegmentWriter {
         for cluster in segment.children where cluster.id == 0x1F43B675 && !candidates.isEmpty {
             for child in cluster.children {
                 guard let item = child.id == 0xA3 ? child : child[0xA1] else { continue }
-                let header = try doc.reader.source.exactly(at: item.header.dataPosition, count: Int(min(8, item.header.size ?? 0)))
+                let header = try doc.blockPrefix(of: item)
                 let number = try VInt(header).value
                 guard let track = candidates[number] else { continue }
                 for encoded in try doc.block(item).frames {
                     let frame = try track.decode(encoded)
                     if let previous = prefixes[number] {
-                        let common = zip(previous, frame).prefix(while: { $0 == $1 }).count
+                        let common = commonBytePrefixLength(previous, at: previous.startIndex, frame, at: frame.startIndex,
+                                                            limit: min(previous.count, frame.count))
                         prefixes[number] = Data(previous.prefix(common))
                     } else { prefixes[number] = frame }
                     if prefixes[number]?.isEmpty == true { candidates.removeValue(forKey: number); break }
@@ -432,7 +433,7 @@ private struct SegmentWriter {
                     if ![0xE7,0xA7,0xAB,0xA0].contains(child.id), let piece = try retained(child) { children.append(piece) }
                     continue
                 }
-                let prefix = try doc.reader.source.exactly(at: item.header.dataPosition, count: Int(min(11, item.header.size ?? 0)))
+                let prefix = try doc.blockPrefix(of: item)
                 let number = try VInt(prefix)
                 guard knownTracks.contains(number.value) else { continue }
                 guard prefix.count >= number.width + 3 else { throw WireError("Incomplete block header") }
@@ -477,20 +478,30 @@ private struct SegmentWriter {
                     block.timestamp = newRelative
                     blockPiece = try spool.append(EBMLWriter.element(item.id, block.encoded()))
                 } else {
-                    let header = try EBMLWriter.header(id: item.id, size: item.header.size)
                     let start = item.header.dataPosition
-                    if newRelative == relative, UInt64(header.count) == start - item.header.position {
+                    // The all-ones size at the next smaller width is reserved.
+                    let minimalSize = item.header.sizeWidth == 1 || item.end - start >= VInt.mask(item.header.sizeWidth - 1)
+                    if newRelative == relative, minimalSize {
                         blockPiece = .source(item.range)
-                    } else if newRelative == relative {
-                        blockPiece = try .sequence([.bytes(header), .source(start..<item.end)])
                     } else {
-                        let pos = start + UInt64(number.width)
-                        blockPiece = try .sequence([.bytes(header), .source(start..<pos),
-                            .bytes(integerBytes(UInt64(UInt16(bitPattern: newRelative)), width: 2)), .source((pos+2)..<item.end)])
+                        let header = try EBMLWriter.header(id: item.id, size: item.header.size)
+                        if newRelative == relative {
+                            blockPiece = try .sequence([.bytes(header), .source(start..<item.end)])
+                        } else {
+                            let pos = start + UInt64(number.width)
+                            blockPiece = try .sequence([.bytes(header), .source(start..<pos),
+                                .bytes(integerBytes(UInt64(UInt16(bitPattern: newRelative)), width: 2)), .source((pos+2)..<item.end)])
+                        }
                     }
                 }
-                if child.id == 0xA3 { children.append(blockPiece) }
-                else {
+                if child.id == 0xA3 {
+                    if case .source(let next) = blockPiece, case .source(let previous)? = children.last,
+                       previous.upperBound == next.lowerBound {
+                        children[children.count - 1] = .source(previous.lowerBound..<next.upperBound)
+                    } else {
+                        children.append(blockPiece)
+                    }
+                } else {
                     children.append(try .master(child.id, child.children.compactMap { $0.id == 0xA1 ? blockPiece : try retained($0) }))
                 }
             }
@@ -573,7 +584,7 @@ func clean(arguments: [String], diagnostic: (String) -> Void) throws {
     guard input.resolvingSymlinksInPath().standardizedFileURL != output.resolvingSymlinksInPath().standardizedFileURL else {
         throw WireError("Input and output must differ")
     }
-    let source = try FileSource(input), doc = try MatroskaDocument(source, recovering: true)
+    let source = try FileSource(input), doc = try MatroskaDocument(source, recovering: true, cacheBlockPrefixes: true)
     guard let header = doc.roots.first, header.id == Schema.header,
           let segment = doc.roots.first(where: { $0.id == 0x18538067 }) else { throw WireError("Missing EBML header or Segment") }
     guard doc.roots.filter({ $0.id == 0x18538067 }).count == 1 else { throw WireError("Split concatenated segments with mkparts first") }
@@ -582,6 +593,21 @@ func clean(arguments: [String], diagnostic: (String) -> Void) throws {
         .value(0x4287, .unsigned(UInt64(writer.version))), .value(0x4285, .unsigned(UInt64(writer.version)))])
     let result = try writer.render()
     try writeFile(output) { file in
-        for piece in [head, result] { try piece.stream(from: source) { try file.write(contentsOf: $0) } }
+        let capacity = 64 * 1024
+        var buffer = Data()
+        for piece in [head, result] {
+            try piece.stream(from: source) { bytes in
+                if bytes.count > capacity - buffer.count, !buffer.isEmpty {
+                    try file.write(contentsOf: buffer)
+                    buffer.removeAll(keepingCapacity: true)
+                }
+                if bytes.count >= capacity {
+                    try file.write(contentsOf: bytes)
+                } else {
+                    buffer.append(bytes)
+                }
+            }
+        }
+        if !buffer.isEmpty { try file.write(contentsOf: buffer) }
     }
 }

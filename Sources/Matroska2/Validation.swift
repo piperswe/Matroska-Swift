@@ -21,6 +21,13 @@ extension MatroskaDocument {
         0x1C53BB6B: (0x130, "Cues"), 0x1043A770: (0x140, "Chapters"),
         0x1254C367: (0x150, "Tags"), 0x1941A469: (0x160, "Attachments")
     ]
+    package static func firstMetadataDiagnostic(in source: any ByteSource, options: ValidationOptions) throws -> Diagnostic? {
+        let prefix = try Self(source, recovering: true, stopBeforeFirstCluster: true)
+        // A Segment checksum can depend on bytes after the prefix.
+        guard prefix.incompleteSegment?[0xBF] == nil else { return nil }
+        return try prefix.validate(options).first
+    }
+
     public func validate(_ options: ValidationOptions = .init()) throws -> [Diagnostic] {
         var issues: [Diagnostic] = []
         enum Stop: Error { case first }
@@ -108,6 +115,7 @@ extension MatroskaDocument {
                         }
                         try inspect(child, parent: node)
                     }
+                    guard node !== incompleteSegment else { return }
                     for child in Matroska.childrenByParent[node.id] ?? [] {
                         let n = counts[child.id] ?? 0
                         let active = version >= child.minimumVersion && (child.maximumVersion.map { version <= $0 } ?? true)
@@ -129,6 +137,7 @@ extension MatroskaDocument {
                 }
             }
             for node in roots { try inspect(node, parent: nil) }
+            if incompleteSegment != nil { return issues }
             let segments = roots.filter { $0.id == 0x18538067 }
             if segments.isEmpty { try report(0x20, "No Segment found") }
             for segment in segments {
@@ -181,7 +190,7 @@ extension MatroskaDocument {
                     if cluster[0xE7] == nil { try report(0xC1, "Cluster at \(cluster.header.position) has no timestamp") }
                     for child in cluster.children {
                         guard let item = child.id == 0xA3 ? child : child[0xA1] else { continue }
-                        let prefix = try reader.source.exactly(at: item.header.dataPosition, count: Int(min(11, item.header.size ?? 0)))
+                        let prefix = try blockPrefix(of: item)
                         guard let field = try? VInt(prefix), prefix.count >= field.width + 3 else {
                             try report(0xB2, "Invalid Block header at \(item.header.position)")
                             continue

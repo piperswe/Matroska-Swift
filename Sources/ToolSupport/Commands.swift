@@ -46,7 +46,11 @@ public enum MatroskaCommand {
                         stderr("\rERR003: EBML head not found! Are you sure it's a matroska/webm file?\r\n")
                         return -3
                     }
-                    let doc = try MatroskaDocument(file, recovering: true)
+                    if options.quick, let issue = try MatroskaDocument.firstMetadataDiagnostic(in: file, options: options) {
+                        stderr("\r" + issue.description + "\r\n")
+                        return -Int32(issue.code)
+                    }
+                    let doc = try MatroskaDocument(file, recovering: true, cacheBlockPrefixes: true)
                     let issues = try doc.validate(options)
                     for issue in issues { stderr("\r" + issue.description + "\r\n") }
                     if options.quick, let issue = issues.first { return -Int32(issue.code) }

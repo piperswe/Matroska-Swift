@@ -10,7 +10,11 @@ public protocol ByteSource {
 extension ByteSource {
     public func exactly(at offset: UInt64, count: Int) throws -> Data {
         guard count >= 0, offset <= length, UInt64(count) <= length - offset else { throw CoreError.endOfStream }
-        var data = Data()
+        guard count > 0 else { return Data() }
+        let first = try read(at: offset, count: count)
+        guard !first.isEmpty, first.count <= count else { throw CoreError.endOfStream }
+        if first.count == count, first.startIndex == 0 { return first }
+        var data = Data(first)
         while data.count < count {
             let part = try read(at: offset + UInt64(data.count), count: count - data.count)
             guard !part.isEmpty, part.count <= count - data.count else { throw CoreError.endOfStream }
@@ -42,6 +46,7 @@ public struct MemorySource: ByteSource {
 }
 
 public final class FileSource: ByteSource {
+    private static let readAhead = 4 * 1024
     public let length: UInt64
     private let handle: FileHandle
     private var buffer = Data()
@@ -52,13 +57,26 @@ public final class FileSource: ByteSource {
     }
     public func read(at offset: UInt64, count: Int) throws -> Data {
         guard count >= 0, offset <= length else { throw CoreError.invalidRange }
+        guard count > 0, offset < length else { return Data() }
+        let wanted = Int(min(length - offset, UInt64(count)))
         if offset >= start, offset - start < UInt64(buffer.count) {
             let index = Int(offset - start)
-            return buffer.subdata(in: index..<(index + min(count, buffer.count - index)))
+            if wanted <= buffer.count - index {
+                return buffer.subdata(in: index..<(index + wanted))
+            }
         }
-        try handle.seek(toOffset: offset)
-        buffer = try handle.read(upToCount: Int(min(length - offset, UInt64(max(8192, count))))) ?? Data()
-        start = offset
-        return Data(buffer.prefix(count))
+        do {
+            if buffer.isEmpty || offset != start + UInt64(buffer.count) {
+                try handle.seek(toOffset: offset)
+            }
+            let capacity = Int(min(length - offset, UInt64(max(Self.readAhead, wanted))))
+            buffer = try handle.read(upToCount: capacity) ?? Data()
+            start = offset
+        } catch {
+            // The next read must seek if the file position may have changed.
+            buffer = Data()
+            throw error
+        }
+        return wanted >= buffer.count ? buffer : Data(buffer.prefix(wanted))
     }
 }
