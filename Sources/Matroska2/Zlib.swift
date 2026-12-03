@@ -22,8 +22,28 @@ enum Zlib {
     static func adler32(_ bytes: [UInt8]) -> UInt32 {
         var a: UInt32 = 1
         var b: UInt32 = 0
+        let weights = SIMD16<UInt16>(16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1)
         for start in stride(from: 0, to: bytes.count, by: 5552) {
-            for byte in bytes[start..<(start + min(5552, bytes.count - start))] {
+            let end = start + min(5552, bytes.count - start)
+            var offset = start
+            while end - offset >= 16 {
+                // At most 16 vectors keep the sums, prefixes and weighted lanes in UInt16.
+                let batchBytes = min(16, (end - offset) / 16) * 16
+                let next = offset + batchBytes
+                var sums = SIMD16<UInt16>.zero
+                var precedingSums = SIMD16<UInt16>.zero
+                for index in stride(from: offset, to: next, by: 16) {
+                    precedingSums &+= sums
+                    sums &+= SIMD16<UInt16>(truncatingIfNeeded: byteVector(bytes, at: index))
+                }
+                // A byte contributes once per remaining position in the batch.
+                let prefixes = SIMD16<UInt32>(truncatingIfNeeded: precedingSums).wrappedSum()
+                let weighted = SIMD16<UInt32>(truncatingIfNeeded: sums &* weights).wrappedSum()
+                b += UInt32(batchBytes) * a + 16 * prefixes + weighted
+                a += SIMD16<UInt32>(truncatingIfNeeded: sums).wrappedSum()
+                offset = next
+            }
+            for byte in bytes[offset..<end] {
                 a += UInt32(byte)
                 b += a
             }

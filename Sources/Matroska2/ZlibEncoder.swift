@@ -110,8 +110,13 @@ struct ZlibEncoder {
                    input[candidate + best.length] == input[position + best.length],
                    input[candidate + best.length - 1] == input[position + best.length - 1] {
                     var length = 2
-                    while length < maximum && input[candidate + length] == input[position + length] {
+                    let scalarLimit = min(16, maximum)
+                    while length < scalarLimit && input[candidate + length] == input[position + length] {
                         length += 1
+                    }
+                    if length == 16 {
+                        length += commonBytePrefixLength(input, at: candidate + length,
+                                                         input, at: position + length, limit: maximum - length)
                     }
                     if length > best.length {
                         best = Match(length: length, start: candidate)

@@ -1,7 +1,36 @@
 import XCTest
-import Matroska2
+@testable import Matroska2
 
 final class CompressionTests: XCTestCase {
+    func testCommonBytePrefixAtEveryMismatchPosition() {
+        let bytes = (0..<64).map { UInt8($0) }
+        let sliced = Data([0xff] + bytes).dropFirst()
+        for offset in 0...bytes.count {
+            var other = bytes
+            if offset < other.count { other[offset] ^= 0xff }
+            let frame = Data([0xff, 0xff] + other).dropFirst(2)
+            XCTAssertEqual(commonBytePrefixLength(bytes, at: 0, other, at: 0, limit: bytes.count), offset)
+            XCTAssertEqual(
+                commonBytePrefixLength(sliced, at: sliced.startIndex, frame, at: frame.startIndex, limit: 61),
+                min(offset, 61)
+            )
+        }
+    }
+
+    func testAdler32AgainstScalarChecksum() {
+        for size in [0, 1, 15, 16, 17, 31, 32, 255, 256, 257, 5551, 5552, 5553, 11_107, 65_537] {
+            for bytes in [Array(repeating: UInt8.max, count: size), (0..<size).map({ UInt8(truncatingIfNeeded: $0 * 31) })] {
+                var a: UInt32 = 1
+                var b: UInt32 = 0
+                for byte in bytes {
+                    a = (a + UInt32(byte)) % 65_521
+                    b = (b + a) % 65_521
+                }
+                XCTAssertEqual(Zlib.adler32(bytes), (b << 16) | a, "size \(size)")
+            }
+        }
+    }
+
     func testZlibReferenceBytesAtEachLevel() throws {
         let phrase = "abracadabra banana bandana abracadabra banana "
         let input = Data((String(repeating: phrase, count: 6) + "different").utf8)

@@ -221,7 +221,8 @@ private struct SegmentWriter {
                 for encoded in try doc.block(item).frames {
                     let frame = try track.decode(encoded)
                     if let previous = prefixes[number] {
-                        let common = zip(previous, frame).prefix(while: { $0 == $1 }).count
+                        let common = commonBytePrefixLength(previous, at: previous.startIndex, frame, at: frame.startIndex,
+                                                            limit: min(previous.count, frame.count))
                         prefixes[number] = Data(previous.prefix(common))
                     } else { prefixes[number] = frame }
                     if prefixes[number]?.isEmpty == true { candidates.removeValue(forKey: number); break }
