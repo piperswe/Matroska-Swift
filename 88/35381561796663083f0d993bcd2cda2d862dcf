@@ -1,0 +1,49 @@
+Sources/EBML2/Reader.swift
+  s_24e7b9264e42f0::t_485e9a9b09b005 34-35,43-58,63-66,87-117
+  s_24e7b9264e42f0::t_2d95d69e4172da 60-61
+  s_24e7b9264e42f0::t_97407057affd03 59,62,118-119
+Sources/Matroska2/MatroskaSchema.swift
+  s_24e7b9264e42f0::t_485e9a9b09b005 14
+Tests/Reference/pcm.mkc
+  s_24e7b9264e42f0::t_2d95d69e4172da 1-13
+Sources/ToolSupport/Tree.swift
+  s_24e7b9264e42f0::t_485e9a9b09b005 13
+  s_24e7b9264e42f0::t_fce5e7b5d38705 42,55
+Sources/ToolSupport/Commands.swift
+  s_24e7b9264e42f0::t_485e9a9b09b005 43,54
+.github/workflows/ci.yml
+  s_24e7b9264e42f0::t_2d95d69e4172da 24-25
+Sources/ToolSupport/Clean.swift
+  s_24e7b9264e42f0::t_485e9a9b09b005 338
+  s_8fe29ba6e0fb14::t_25670be2e3c363 94,96,118,125-136,155,175,177-187,189-193,198,200,228,265,269,271-272,274,277,293,298-299,302-306,308-326,343-344
+Sources/Matroska2/Document.swift
+  s_24e7b9264e42f0::t_485e9a9b09b005 20-21,25-26,36
+Sources/Matroska2/Validation.swift
+  s_24e7b9264e42f0::t_948fc5a7d06cb5 37-38,41,64,67,82-84,86-90,94-95,97-104,108-128,145-148,150
+Tests/EBML2Tests/WireTests.swift
+  s_24e7b9264e42f0::t_d331f39672bdbd 44-63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8835381561796663083f0d993bcd2cda2d862dcf",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    },
+    "s_8fe29ba6e0fb14": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239f6-5c87-7ca1-95af-2d3337eadf51",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
