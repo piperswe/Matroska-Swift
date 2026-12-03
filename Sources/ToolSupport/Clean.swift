@@ -1,6 +1,11 @@
 import Foundation
 import Matroska2
 
+struct CleanerFailure: Error {
+    let code: Int32
+    let message: String
+}
+
 private struct CleanOptions {
     var live = false, regression = false, unsafe = false, remux = false, keepCues = false
     var optimize = false, optimizeVideo = false, expand = false, forceZlib = false
@@ -26,7 +31,9 @@ private struct CleanOptions {
                 guard let text = args.next(), let n = Int(text), (1...7).contains(n) else { throw WireError("Invalid doctype") }
                 profile = n
             case "--timecodescale":
-                guard let text = args.next(), let n = UInt64(text), n > 0 else { throw WireError("Invalid timestamp scale") }
+                guard let text = args.next() else { throw WireError("Missing timestamp scale") }
+                let value = text.lowercased().hasPrefix("0x") ? UInt64(text.dropFirst(2), radix: 16) : UInt64(text)
+                guard let n = value, n > 0 else { throw WireError("Invalid timestamp scale") }
                 scale = n
             case "--compalgo":
                 guard args.next() == "0" else { throw WireError("Only zlib compression can be selected") }
@@ -131,11 +138,11 @@ private struct SegmentWriter {
     let stereoTracks: Set<UInt64>
     let spool = FrameSpool()
     var updatedCompression: [UInt64: FrameEncoding] = [:]
-    init(_ doc: MatroskaDocument, _ segment: IndexedElement, header: IndexedElement, options: CleanOptions) throws {
+    init(_ doc: MatroskaDocument, _ segment: IndexedElement, header: IndexedElement, options: CleanOptions, diagnostic: (String) -> Void) throws {
         self.doc = doc
         self.segment = segment
         self.options = options
-        tracks = try doc.tracks(in: segment)
+        let inputTracks = try doc.tracks(in: segment)
         originalScale = try doc.unsigned(segment[0x1549A966]?[0x2AD7B1], default: 1_000_000)!
         var defaultScale = originalScale
         while defaultScale > 0, defaultScale < 100_000 { defaultScale *= 2 }
@@ -143,9 +150,26 @@ private struct SegmentWriter {
         guard originalScale > 0, scale > 0 else { throw WireError("Zero timestamp scale") }
         let docType = try doc.text(header[0x4282])
         webM = options.profile.map { $0 == 4 } ?? (docType == "webm")
+        if webM {
+            tracks = inputTracks.filter { track in
+                let codec = track.codec.uppercased()
+                let supported = (track.type == 1 && ["V_VP8", "V_VP9"].contains(codec)) ||
+                    (track.type == 2 && ["A_VORBIS", "A_OPUS"].contains(codec))
+                if !supported { diagnostic("Wrong codec '\(track.codec)' for profile 'webm' removing track \(track.number)\r\n") }
+                return supported
+            }
+        } else { tracks = inputTracks }
+        if segment[0x1654AE6B] != nil && tracks.isEmpty {
+            throw CleanerFailure(code: -19, message: "No Tracks left to use!")
+        }
         let sourceVersion = try doc.unsigned(header[0x4285], default: 1)!
         guard sourceVersion <= 5 else { throw WireError("Unsupported document version") }
         version = options.profile.map { [0,1,2,3,2,1,4,5][$0] } ?? Int(sourceVersion)
+        if version == 1, let simple = segment.children.lazy.filter({ $0.id == 0x1F43B675 })
+            .compactMap({ $0[0xA3] }).first {
+            let profileName = options.profile == 5 ? "matroska+DivX" : "matroska v1"
+            throw CleanerFailure(code: -32, message: "Using SimpleBlock in profile '\(profileName)' at \(simple.header.position) try \"--doctype 2\"")
+        }
         stereoTracks = options.alternate3D.intersection(tracks.filter { $0.type == 1 }.map(\.number))
         guard stereoTracks.isEmpty || (!webM && version >= 3) else { throw WireError("Alternate-eye blocks require Matroska v3 or later") }
         var candidates: [UInt64: Track] = [:]
@@ -278,11 +302,22 @@ private struct SegmentWriter {
         return try checkedMaster(0x1549A966, children)
     }
     func trackTable(_ table: IndexedElement, laced: Set<UInt64>) throws -> Piece {
-        let entries: [Piece] = try table.children.filter { $0.id == 0xAE }.map { entry in
-            guard let number = try doc.unsigned(entry[0xD7]), let track = tracks.first(where: { $0.number == number }) else {
+        let entries: [Piece] = try table.children.filter { $0.id == 0xAE }.compactMap { entry in
+            guard let number = try doc.unsigned(entry[0xD7]) else {
                 throw WireError("Invalid track entry", at: entry.header.position)
             }
+            guard let track = tracks.first(where: { $0.number == number }) else { return nil }
             let encoding = updatedCompression[number]
+            var privateData: Data?
+            var includePrivate = false
+            if encoding != nil, !track.codecPrivate.isEmpty {
+                let decoded = try track.decode(track.codecPrivate, scope: 2)
+                if case .zlib = encoding, options.forceZlib {
+                    let compressed = try ContentCompression.deflate(decoded)
+                    includePrivate = compressed.count + 3 < decoded.count
+                    privateData = includePrivate ? compressed : decoded
+                } else { privateData = decoded }
+            }
             let leading: [UInt32] = [0xD7, 0x83, 0x86]
             let ordered = leading.compactMap { entry[$0] } + entry.children.filter { !leading.contains($0.id) }
             var children = try ordered.compactMap { node -> Piece? in
@@ -290,7 +325,7 @@ private struct SegmentWriter {
                 if encoding != nil {
                     if node.id == 0x6D80 { return nil }
                     if node.id == 0x63A2 {
-                        return try .value(node.id, .binary(track.decode(track.codecPrivate, scope: 2)))
+                        return try privateData.map { try .value(node.id, .binary($0)) }
                     }
                 }
                 return try retained(node, stereo: stereoTracks.contains(number))
@@ -302,7 +337,12 @@ private struct SegmentWriter {
             case .zlib: settings = []
             default: settings = nil
             }
-            if let settings { children.append(try .master(0x6D80, [.master(0x6240, [.master(0x5034, settings)])])) }
+            if let settings {
+                var fields: [Piece] = []
+                if includePrivate { fields.append(try .value(0x5032, .unsigned(3))) }
+                fields.append(try .master(0x5034, settings))
+                children.append(try .master(0x6D80, [.master(0x6240, fields)]))
+            }
             return try checkedMaster(0xAE, children)
         }
         return try checkedMaster(0x1654AE6B, entries)
@@ -313,6 +353,7 @@ private struct SegmentWriter {
         var laced = Set<UInt64>()
         var base: Int64 = 0
         var previousBase: Int64?
+        var consideredCue = false
         var unknownSize = false
         let knownTracks = Set(tracks.map(\.number))
         let cueTrack = tracks.first(where: { $0.type == 1 })?.number ?? tracks.first?.number
@@ -322,6 +363,7 @@ private struct SegmentWriter {
                 children.insert(try .value(0xAB, .unsigned(previous.length)), at: 1)
             }
             clusters.append(try .master(0x1F43B675, children, live: options.live || unknownSize))
+            consideredCue = false
             previousBase = base
             children = []
         }
@@ -369,9 +411,11 @@ private struct SegmentWriter {
                     relativeTicks = adjusted / tick
                 }
                 guard let newRelative = Int16(exactly: relativeTicks) else { throw WireError("Block timestamp out of range") }
-                if key && number.value == cueTrack && time >= 0 && cues.last?.cluster != clusters.count,
-                   cues.last.map({ UInt64(time) >= $0.time && UInt64(time) - $0.time >= 1 + (800_000_000 - 1) / scale }) ?? true {
-                    cues.append(.init(time: UInt64(time), track: number.value, cluster: clusters.count))
+                if key && number.value == cueTrack && time >= 0 && !consideredCue {
+                    consideredCue = true
+                    if cues.last.map({ UInt64(time) >= $0.time && UInt64(time) - $0.time >= 1 + (800_000_000 - 1) / scale }) ?? true {
+                        cues.append(.init(time: UInt64(time), track: number.value, cluster: clusters.count))
+                    }
                 }
                 let blockPiece: Piece
                 if let encoding = updatedCompression[number.value], let track = tracks.first(where: { $0.number == number.value }) {
@@ -475,7 +519,7 @@ private struct SegmentWriter {
     }
 }
 
-func clean(arguments: [String]) throws {
+func clean(arguments: [String], diagnostic: (String) -> Void) throws {
     let options = try CleanOptions(arguments)
     let input = URL(fileURLWithPath: options.paths[0])
     let output = options.paths.count == 2 ? URL(fileURLWithPath: options.paths[1]) :
@@ -487,7 +531,7 @@ func clean(arguments: [String]) throws {
     guard let header = doc.roots.first, header.id == Schema.header,
           let segment = doc.roots.first(where: { $0.id == 0x18538067 }) else { throw WireError("Missing EBML header or Segment") }
     guard doc.roots.filter({ $0.id == 0x18538067 }).count == 1 else { throw WireError("Split concatenated segments with mkparts first") }
-    let writer = try SegmentWriter(doc, segment, header: header, options: options)
+    let writer = try SegmentWriter(doc, segment, header: header, options: options, diagnostic: diagnostic)
     let head = try writer.checkedMaster(Schema.header, [.value(0x4282, .string(writer.webM ? "webm" : "matroska")),
         .value(0x4287, .unsigned(UInt64(writer.version))), .value(0x4285, .unsigned(UInt64(writer.version)))])
     let result = try writer.render()

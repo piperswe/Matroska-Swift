@@ -32,6 +32,14 @@ final class MatroskaTests: XCTestCase {
         XCTAssertEqual(header.headerSize, 5)
     }
 
+    func testFoundationLaceWidthsAtReservedValues() throws {
+        let block = Block(track: 1, timestamp: 0, lacing: .ebml,
+                          frames: [Data(count: 127), Data(count: 191), Data(count: 1)])
+        let bytes = try block.encoded()
+        XCTAssertEqual(Array(bytes[5..<9]), [0x40, 0x7F, 0x60, 0x3F])
+        XCTAssertEqual(try Block(bytes), block)
+    }
+
     func testLaces() throws {
         for mode in Lacing.allCases {
             let sizes = mode == .none ? [1] : (mode == .fixed ? [10,10,10] : [257,256,4,500,1,0])
@@ -100,6 +108,12 @@ final class MatroskaTests: XCTestCase {
             XCTAssertEqual(try blocks.map { try track.decode(doc.block($0).frames[0]) },
                            (0..<4).map { Data(Array(repeating: [UInt8($0),0], count: 8).joined()) })
         }
+        let profileOutput = directory.appendingPathComponent("profile.mkv")
+        XCTAssertEqual(run("mkclean", ["--doctype", "4", fixture.path, profileOutput.path]), -19)
+        XCTAssertTrue(err.contains("No Tracks left to use!"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: profileOutput.path))
+        XCTAssertEqual(run("mkclean", ["--doctype", "1", fixture.path, profileOutput.path]), -32)
+        XCTAssertTrue(err.contains("Using SimpleBlock"))
         XCTAssertNotEqual(run("mkclean", [fixture.path, fixture.path]),0)
         XCTAssertEqual(try Data(contentsOf: fixture),original)
     }

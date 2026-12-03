@@ -68,10 +68,13 @@ public enum MatroskaCommand {
                         try doc.copy(pair.1, to: output)
                     }
                 }
-            case "mkclean": try clean(arguments: args)
+            case "mkclean": try clean(arguments: args, diagnostic: stderr)
             default: return 1
             }
             return 0
+        } catch let failure as CleanerFailure {
+            stderr(failure.message + "\r\n")
+            return failure.code
         } catch { stderr("\(command): \(error)\r\n"); return 1 }
     }
 }

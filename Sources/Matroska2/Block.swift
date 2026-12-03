@@ -124,12 +124,12 @@ public struct Block: Equatable, Sendable {
                 data.append(contentsOf: repeatElement(UInt8(255), count: frame.count / 255))
                 data.append(UInt8(frame.count % 255))
             } else if lacing == .ebml {
-                if index == 0 { data.append(try VInt.encode(UInt64(frame.count), reserveUnknown: false)) }
+                if index == 0 { data.append(try VInt.encode(UInt64(frame.count))) }
                 else {
                     let delta = Int64(frame.count) - Int64(frames[index - 1].count)
                     guard let width = (1...8).first(where: {
                         let bias = Int64(VInt.mask($0) >> 1)
-                        return (-bias...bias + 1).contains(delta)
+                        return (-bias...bias).contains(delta)
                     }) else { throw WireError("Lace size difference exceeds range") }
                     data.append(try VInt.encode(UInt64(delta + Int64(VInt.mask(width) >> 1)), width: width, reserveUnknown: false))
                 }

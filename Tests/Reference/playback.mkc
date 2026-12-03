@@ -63,3 +63,29 @@
 "test6.mkv" "--live" 23339235 3cab05eaa3dc2fefcdaeb39c2122f15a
 "test7.mkv" "--live" 21297309 0d9e18ea2a22e80189cd347c4e416bcc
 "test8.mkv" "--live" 21223527 994e1b4fadb524fa0c24805edd0d509e
+"test1.mkv" "--doctype 3" 23339614 d4855b2eb8885a99d1ec23644d9d91dc
+"test2.mkv" "--doctype 3" 21142570 2daa8d860ee50972c3dbfeac2324cf30
+"test3.mkv" "--doctype 3" 21061387 012708f89437daddf0d78ec272511a17
+"test4.mkv" "--doctype 3" 21314560 da5d75d440f54092bcf96e3002e71ada
+"test5.mkv" "--doctype 3" 31757348 a2f682610c7dbd025dcac2046902198c
+"test6.mkv" "--doctype 3" 23339715 7505790655c59274ce0f55c41150419e
+"test7.mkv" "--doctype 3" 21298309 a979404d87c382a04e071f932178a414
+"test8.mkv" "--doctype 3" 21224647 5d450bee8a1cca19510a9000ff8153b1
+"test1.mkv" "--doctype 6" 23339614 1483aa0835e0bd91c4ae625a7de0c40f
+"test2.mkv" "--doctype 6" 21142570 fad7519ee0d9ff58e8f49b2c2490f74a
+"test3.mkv" "--doctype 6" 21061387 2658e99c557a7ab6ba038e8d61313d2b
+"test4.mkv" "--doctype 6" 21314560 f3789a6eabc1d96e247d2aecc9c2c2f6
+"test5.mkv" "--doctype 6" 31757348 ccfaed9a56671550db63f7161f585c9c
+"test6.mkv" "--doctype 6" 23339715 deb7d775e63d6b3f4698d6e3d4b4e36d
+"test7.mkv" "--doctype 6" 21298309 8536ac0c7df8dbf0a56f777d525d8885
+"test8.mkv" "--doctype 6" 21224647 4bb31d5786a0448a5cfcd7fb7f2299ef
+"test3.mkv" "--optimize --compalgo 0" 21092591 ffb6f8a231b2731cd63b5cb958a01370
+"test4.mkv" "--doctype 4" 1471681 b3de8be8658323209505d6d2cf126d9d
+"test1.mkv" "--optimize --compalgo 0" 23262290 1d2a2458e5617ddd0a4b6bd82383ccbc
+"test6.mkv" "--optimize --compalgo 0" 23262391 51fcc31f444685514341bf3ac2106fe0
+"test4.mkv" "--doctype 1" 21314560 b7c8a3e81a6436f4b064726d1988f213
+"test2.mkv" "--optimize --compalgo 0" 21100113 a4e5b7e6a9cb647dafd2d2663869de63
+"test4.mkv" "--optimize --compalgo 0" 21358147 e82c2f8fdd6a7209c596a361c86387e5
+"test5.mkv" "--optimize --compalgo 0" 31783409 955ae2bc183b2502589aa956fbdd05fb
+"test7.mkv" "--optimize --compalgo 0" 21325921 deddbbb204cd0308e6310afd14dc34dc
+"test8.mkv" "--optimize --compalgo 0" 21187445 c62bb4dd1cdb1cb52d18209a982a581b
