@@ -1,0 +1,28 @@
+Sources/ToolSupport/Remux.swift
+  s_24e7b9264e42f0::t_f44560118e6d09 19,27
+Sources/ToolSupport/Clean.swift
+  s_24e7b9264e42f0::t_8ec7f7c49ada93 321,416
+  s_24e7b9264e42f0::t_f44560118e6d09 91,93,140-142,246,263-277,288-296,298,316-317,324,333,344,349,389-401,473-474
+.github/workflows/ci.yml
+  s_24e7b9264e42f0::t_36dee4eca637be 51-53
+README.md
+  s_24e7b9264e42f0::t_ecc75f2ba7347d 59
+Tests/Reference/playback.mkc
+  s_24e7b9264e42f0::t_5605ec49dc9947 1-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5e2f1f3ccc2f71bf2e48bcbfc95391965b145d12",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
