@@ -1,11 +1,12 @@
 import Foundation
+import CoreCString
 
 public struct Diagnostic: Equatable, Sendable, CustomStringConvertible {
     public enum Severity: Sendable { case error, warning }
     public let severity: Severity
     public let code: Int
     public let message: String
-    public var description: String { String(format: "%@%03X: %@", severity == .error ? "ERR" : "WRN", code, message) }
+    public var description: String { (severity == .error ? "ERR" : "WRN") + CoreString.hexadecimal(UInt64(UInt32(truncatingIfNeeded: code)), minimumDigits: 3, uppercase: true) + ": " + message }
 }
 public struct ValidationOptions: Sendable {
     public var live = false

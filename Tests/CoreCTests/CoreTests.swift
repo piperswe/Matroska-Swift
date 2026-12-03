@@ -1,11 +1,5 @@
 import XCTest
 import CoreC
-#if canImport(Darwin)
-import Darwin
-#else
-import Glibc
-#endif
-
 final class CoreTests: XCTestCase {
     func testStreamAndLocalPaths() {
         let base = CorePath("https://example.org/media/2020")
@@ -20,27 +14,47 @@ final class CoreTests: XCTestCase {
     }
 
     func testStringDriver() {
-        let floats: [(String, Double)] = [
-            ("%g",100.25),("%f",100.25),("%f",0.25),("%.014g",100.25),("%14g",100.25),
-            ("%15f",99.2500000000001),("%15g",10.2500000000001),("%14g",-0.25),("%14.4g",0.25),
-            ("%14.4g",0.2512345),("%14.0g",0.25),("%015.5g",0.25),("%.014g",1000000000.25),
-            ("%03.014g",10.25),("%.14f",10.250000000000005),("%.15f",10.250000000000005),
-            ("%.1f",0.99),("%03.1f",10.25),("%03.1f",-10.25),("%03.1g",-10.25)]
-        func reference(_ format: String, _ value: CVarArg) -> String {
-            var buffer = [CChar](repeating: 0, count: 512)
-            _ = withVaList([value]) { vsnprintf(&buffer, 512, format, $0) }
-            return String(cString: buffer)
+        let floats: [(Double, Bool, UInt16, UInt16, Bool, String)] = [
+            (100.25, true, 6, 0, false, "100.25"),
+            (100.25, false, 6, 0, false, "100.250000"),
+            (0.25, false, 6, 0, false, "0.250000"),
+            (100.25, true, 14, 0, false, "100.25"),
+            (100.25, true, 6, 14, false, "        100.25"),
+            (99.2500000000001, false, 6, 15, false, "      99.250000"),
+            (10.2500000000001, true, 6, 15, false, "          10.25"),
+            (-0.25, true, 6, 14, false, "         -0.25"),
+            (0.25, true, 4, 14, false, "          0.25"),
+            (0.2512345, true, 4, 14, false, "        0.2512"),
+            (0.25, true, 0, 14, false, "           0.2"),
+            (0.25, true, 5, 15, true, "000000000000.25"),
+            (1000000000.25, true, 14, 0, false, "1000000000.25"),
+            (10.25, true, 14, 3, true, "10.25"),
+            (10.250000000000005, false, 14, 0, false, "10.25000000000001"),
+            (10.250000000000005, false, 15, 0, false, "10.250000000000005"),
+            (0.99, false, 1, 0, false, "1.0"),
+            (10.25, false, 1, 3, true, "10.2"),
+            (-10.25, false, 1, 3, true, "-10.2"),
+            (-10.25, true, 1, 3, true, "-1e+01"),
+        ]
+        for (value, significant, precision, width, zeroes, expected) in floats {
+            XCTAssertEqual(CoreString.floating(value, style: significant ? .significantDigits : .fixed,
+                precision: precision, width: width, padding: zeroes ? .zeroes : .leadingSpaces), expected)
         }
-        for (format, value) in floats { XCTAssertEqual(CoreString.format(format,value), reference(format,value), format) }
-        for (format, value) in [("%6d",25),("%06d",25),("%06d",-25)] {
-            XCTAssertEqual(CoreString.format(format,Int32(value)), reference(format,Int32(value)))
-        }
-        var storage = 0
-        withUnsafePointer(to: &storage) { p in
-            for (format, address) in [("%p", Int(bitPattern: p)), ("%p", 0xA1234), ("%10p", 0xA1234), ("%-10p", 0xA1234)] {
-                XCTAssertEqual(CoreString.format(format,address), reference(format,address))
-            }
-        }
+        XCTAssertEqual(CoreString.floating(-0.0, precision: 1), "-0.0")
+        XCTAssertEqual(CoreString.floating(2.5, precision: 0), "2")
+        XCTAssertEqual(CoreString.floating(3.5, precision: 0), "4")
+        XCTAssertEqual(CoreString.floating(0.00001, style: .significantDigits), "1e-05")
+        XCTAssertEqual(CoreString.floating(.leastNonzeroMagnitude, style: .significantDigits), "4.94066e-324")
+        XCTAssertEqual(CoreString.floating(999.5, style: .significantDigits, precision: 3), "1e+03")
+        XCTAssertEqual(CoreString.floating(-.infinity, width: 8, padding: .zeroes), "    -inf")
+        XCTAssertEqual(CoreString.decimal(25, width: 6), "    25")
+        XCTAssertEqual(CoreString.decimal(25, width: 6, padding: .zeroes), "000025")
+        XCTAssertEqual(CoreString.decimal(-25, width: 6, padding: .zeroes), "-00025")
+        XCTAssertEqual(CoreString.decimal(.min), "-9223372036854775808")
+        XCTAssertEqual(CoreString.hexadecimal(0xab, minimumDigits: 4, uppercase: true), "00AB")
+        XCTAssertEqual(CoreString.address(0xA1234), "0xa1234")
+        XCTAssertEqual(CoreString.address(0xA1234, width: 10), "   0xa1234")
+        XCTAssertEqual(CoreString.address(0xA1234, width: 10, padding: .trailingSpaces), "0xa1234   ")
     }
     func testFileDriver() {
         weak var released: NodeContext?

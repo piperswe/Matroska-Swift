@@ -11,5 +11,5 @@ func writeFile(_ destination: URL, _ write: (FileHandle) throws -> Void) throws 
         try write(handle)
         try handle.close()
     } catch { try? handle.close(); throw error }
-    guard rename(temp.path, destination.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    try Data(contentsOf: temp, options: .alwaysMapped).write(to: destination, options: .atomic)
 }

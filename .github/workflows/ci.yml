@@ -18,7 +18,7 @@ jobs:
         with:
           swift-version: "6.1"
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xsltproc zlib1g-dev
+        run: sudo apt-get update && sudo apt-get install -y xsltproc
       - run: swift test
       - run: swift test -c release
       - name: Compare cleaner outputs with upstream sizes and MD5s
@@ -37,6 +37,7 @@ jobs:
       - name: Audit the native library against the public C declarations and reference archives
         shell: bash
         run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then sudo apt-get install -y zlib1g-dev; fi
           cmake -S "$RUNNER_TEMP/foundation" -B "$RUNNER_TEMP/reference-build" -DCMAKE_BUILD_TYPE=Release
           cmake --build "$RUNNER_TEMP/reference-build" --parallel 3 --target mkvalidator matroska2 ebml2 corec_parser corec_node corec_array corec_str corec_charconvert corec_date corec_file
           bin=$(swift build -c release --package-path Native --show-bin-path)
@@ -57,6 +58,19 @@ jobs:
       - name: Run the six original Xiph cleaner regressions
         if: runner.os == 'Linux'
         run: Tests/Integration/historical.sh "$(swift build -c release --show-bin-path)" "$RUNNER_TEMP/corpus" --fetch
+  strict-memory:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: swift-actions/setup-swift@v2
+        if: runner.os == 'Linux'
+        with:
+          swift-version: "6.2"
+      - run: Tests/Integration/strict-memory.sh
   simulators:
     runs-on: macos-26
     steps:

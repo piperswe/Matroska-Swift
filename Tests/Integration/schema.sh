@@ -19,3 +19,16 @@ done
 "$bin/spectool" docs "$schema" "$work/docs"
 xsltproc --nonet -o "$work/reference" "$upstream/spectool/ebmlschema2drupaltable.xsl" "$schema"
 cmp "$work/reference" "$work/docs"
+cat > "$work/table.xml" <<'EOF'
+<table>
+  <element name="EBML" id="0x1A45DFA3" type="master" level="0" mandatory="1" minver="1">Top &amp; <b>some</b> words.</element>
+  <element name="Void" id="0xEC" type="binary" level="-1" minver="2" maxver="3" webm="1">
+    <p>Text</p>
+    <!-- note -->
+  </element>
+  <element name="Extras" id="0xED" type="unknown" level="11" default="" recursive="1"/>
+</table>
+EOF
+"$bin/spectool" docs "$work/table.xml" "$work/docs"
+xsltproc --nonet -o "$work/reference" "$upstream/spectool/ebmlschema2drupaltable.xsl" "$work/table.xml"
+cmp "$work/reference" "$work/docs"

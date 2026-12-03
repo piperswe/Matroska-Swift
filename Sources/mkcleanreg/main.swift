@@ -6,17 +6,13 @@ struct Failure: Error, CustomStringConvertible {
     let description: String
     init(_ message: String) { description = message }
 }
-func run(_ executable: String, _ args: [String], capture: Bool = false) throws -> String {
+func run(_ executable: String, _ args: [String]) throws {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
     process.arguments = [executable] + args
-    let pipe = Pipe()
-    if capture { process.standardOutput = pipe }
     try process.run()
-    let output = capture ? pipe.fileHandleForReading.readDataToEndOfFile() : Data()
     process.waitUntilExit()
     guard process.terminationStatus == 0 else { throw Failure("\(executable) exited \(process.terminationStatus)") }
-    return String(decoding: output, as: UTF8.self)
 }
 func regression() throws -> Int32 {
     var args = CommandLine.arguments.dropFirst().makeIterator()
@@ -64,19 +60,15 @@ func regression() throws -> Int32 {
         let src = corpus.appendingPathComponent(file), dest = directory.appendingPathComponent("\(total).mkv")
         guard manager.fileExists(atPath: src.path) else { missing.insert(file); continue }
         do {
-            try _ = run(clean, ["--regression"] + (quiet ? ["--quiet"] : []) + flags + [src.path, dest.path])
+            try run(clean, ["--regression"] + (quiet ? ["--quiet"] : []) + flags + [src.path, dest.path])
             let actualSize = (try manager.attributesOfItem(atPath: dest.path)[.size] as? NSNumber)?.uint64Value
             if !generate {
                 guard actualSize == size else { throw Failure("expected \(size) bytes, got \(actualSize ?? 0)") }
                 let validatorFlags = (quiet || flags.contains("--remux") ? ["--no-warn"] : []) +
                     (quiet ? ["--quiet"] : []) + (flags.contains("--live") ? ["--live"] : [])
-                try _ = run(validate, validatorFlags + [dest.path])
+                try run(validate, validatorFlags + [dest.path])
             }
-            #if os(macOS)
-            let digest = try run("/sbin/md5", ["-q", dest.path], capture: true).trimmingCharacters(in: .whitespacesAndNewlines)
-            #else
-            let digest = try run("md5sum", [dest.path], capture: true).split(separator: " ").first.map(String.init) ?? ""
-            #endif
+            let digest = try MD5.file(dest)
             if generate { print("\"\(file)\" \"\(fields[3])\" \(actualSize ?? 0) \(digest)") }
             else if digest != values[1] { throw Failure("expected MD5 \(values[1]), got \(digest)") }
             passed += 1

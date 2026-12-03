@@ -1,4 +1,5 @@
 import Foundation
+import CoreCString
 
 extension MatroskaDocument {
     func validateSeekHeads(in segment: IndexedElement,
@@ -17,7 +18,7 @@ extension MatroskaDocument {
                     entry.header.size.map { $0 <= 4 } == true ? try reader.payload(of: entry.header, limit: 4) : nil
                 } ?? Data()
                 let id = bytes.reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
-                let label = bytes.isEmpty ? "[00]" : bytes.map { String(format: "[%02X]", $0) }.joined()
+                let label = bytes.isEmpty ? "[00]" : bytes.map { "[" + CoreString.hexadecimal(UInt64($0), minimumDigits: 2, uppercase: true) + "]" }.joined()
                 let description = "The SeekPoint at \(seek.header.position)"
                 guard let offset = try unsigned(seek[0x53AC]) else {
                     try report(0x60, "\(description) has an unknown position (ID \(label))", .error)

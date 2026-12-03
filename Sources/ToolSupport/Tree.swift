@@ -29,15 +29,15 @@ func printTree(source: any ByteSource, matroska: Bool, positions: Bool, emit: (S
                     else if size == 0 { text = "" }
                     else {
                         let prefix = try source.exactly(at: item.dataPosition, count: Int(min(4, size)))
-                        text = prefix.map { String(format: "%02X", $0) }.joined(separator: " ")
+                        text = prefix.map { CoreString.hexadecimal(UInt64($0), minimumDigits: 2, uppercase: true) }.joined(separator: " ")
                             + (size > 4 ? ".. " : " ") + "(\(size))"
                     }
                 } else {
                     switch try ElementValue(bytes: reader.payload(of: item), kind: kind) {
                     case .unsigned(let n): text = String(n)
                     case .signed(let n): text = String(n)
-                    case .float32(let n): text = String(format: "%f", Double(n))
-                    case .float64(let n): text = String(format: "%f", n)
+                    case .float32(let n): text = CoreString.floating(Double(n))
+                    case .float64(let n): text = CoreString.floating(n)
                     case .date(let ns): text = date.string(from: EBMLDate(nanoseconds: ns).date) + (matroska ? " UTC" : "")
                     case .string(let s): text = matroska ? "'\(s)'" : s
                     case .binary: throw CoreError.invalidData
