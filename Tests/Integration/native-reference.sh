@@ -20,9 +20,12 @@ esac
 "${CC:-clang}" "$ref/mkvalidator/CMakeFiles/mkvalidator.dir/mkvalidator.c.o" \
     -L"$bin" "-Wl,-rpath,$bin" -lMatroskaNative -o "$dest/mkvalidator"
 fixture="$root/Tests/Matroska2Tests/Fixtures/pcm.mka"
-reference_status=0
-swift_status=0
-"$ref/mkvalidator/pkg_bin/mkvalidator" --quiet "$fixture" > "$work/reference.log" 2>&1 || reference_status=$?
-"$dest/mkvalidator" --quiet "$fixture" > "$work/swift.log" 2>&1 || swift_status=$?
-[[ $reference_status == "$swift_status" ]]
-cmp "$work/reference.log" "$work/swift.log"
+# The stock Linux reference executable faults on this fixture. Check its macOS
+# reference transcript on both platforms, and refresh the comparison on macOS.
+printf '\rWRN801: The segment has no SeekHead section\r\n' > "$work/expected.log"
+if [[ $(uname -s) == Darwin ]]; then
+    "$ref/mkvalidator/pkg_bin/mkvalidator" --quiet "$fixture" > "$work/reference.log" 2>&1
+    cmp "$work/expected.log" "$work/reference.log"
+fi
+"$dest/mkvalidator" --quiet "$fixture" > "$work/swift.log" 2>&1
+cmp "$work/expected.log" "$work/swift.log"
