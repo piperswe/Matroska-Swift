@@ -1,0 +1,37 @@
+Sources/ToolSupport/Clean.swift
+  s_24e7b9264e42f0::t_c6d0b0714f5ea8 4-8,34-36,141,145,153-164,168-172,305-306,309,311-320,328,340-345,356,366,414-418,522,534
+Sources/ToolSupport/Commands.swift
+  s_24e7b9264e42f0::t_c6d0b0714f5ea8 71,75-77
+Tests/Reference/playback.mkc
+  s_24e7b9264e42f0::t_330fb605c278ef 66-91
+README.md
+  s_24e7b9264e42f0::t_42423a3ddd9a9b 59,65
+Sources/Matroska2/Block.swift
+  s_e657ebdcb5af6d::t_cde08dcea28be0 127,132
+Tests/Matroska2Tests/MatroskaTests.swift
+  s_e657ebdcb5af6d::t_363f414e1bea57 35-42,111-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9794b5a52ddcf8ddce6b8920946425e6e8ff9d9e",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    },
+    "s_e657ebdcb5af6d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a3d-ce8e-7000-a54c-d598fc47e95a",
+        "model": "unknown"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
