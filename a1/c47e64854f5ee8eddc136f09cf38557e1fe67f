@@ -1,0 +1,51 @@
+Sources/Matroska2/Block.swift
+  s_24e7b9264e42f0::t_9b1941787eae2b 5-14,17-19,22-26,28,30-32,40-41,46,54-55,61,65-94
+Native/Sources/FoundationExports/TrackEncoding.swift
+  s_24e7b9264e42f0::t_5f2e91697445a2 50
+  s_24e7b9264e42f0::t_d34d25610960df 1-49,51-74
+Tests/Integration/native.sh
+  s_24e7b9264e42f0::t_5f2e91697445a2 19-21
+Tests/Integration/native-frames.c
+  s_24e7b9264e42f0::t_5f2e91697445a2 1-86
+Sources/Matroska2/Tracks.swift
+  s_24e7b9264e42f0::t_9b1941787eae2b 9-14,22-32
+Native/Sources/FoundationExports/MatroskaBlocks.swift
+  s_24e7b9264e42f0::t_6be6c137eba84f 1-86,88-92,94,97-271
+  s_24e7b9264e42f0::t_c24203ebc0fdfa 87,93,95-96
+Native/Sources/FoundationABI/Bridge.c
+  s_24e7b9264e42f0::t_f47a6e86e3f62d 181-182
+Native/Sources/FoundationABI/include/Bridge.h
+  s_24e7b9264e42f0::t_d8c3ba9de2660e 28
+Native/Sources/FoundationExports/ElementIO.swift
+  s_24e7b9264e42f0::t_e6b8d3c7fa852e 6,128-146
+Native/Sources/FoundationExports/ElementOperations.swift
+  s_24e7b9264e42f0::t_eb36dabc1b55a8 140-143,164-165,167,178-214
+Native/Sources/FoundationExports/Elements.swift
+  s_24e7b9264e42f0::t_17c3aed3d1ac36 24
+Native/Sources/FoundationExports/MatroskaLinks.swift
+  s_24e7b9264e42f0::t_a57f92b1d15f35 1-209
+Native/Sources/FoundationExports/Nodes.swift
+  s_24e7b9264e42f0::t_6e4495ace09bde 14-20,37-39,96-101
+README.md
+  s_24e7b9264e42f0::t_99b1b47db37e4b 46
+Sources/Matroska2/AudioFrameTiming.swift
+  s_24e7b9264e42f0::t_41f7f77022cea7 14-17
+Tests/Matroska2Tests/MatroskaTests.swift
+  s_24e7b9264e42f0::t_523be10ec66868 9-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a1c47e64854f5ee8eddc136f09cf38557e1fe67f",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
