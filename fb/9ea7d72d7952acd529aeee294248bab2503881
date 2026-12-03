@@ -1,0 +1,27 @@
+.github/workflows/ci.yml
+  s_24e7b9264e42f0::t_fc8df7d8f8d602 25-27
+README.md
+  s_24e7b9264e42f0::t_d890196d6ff374 61
+Sources/ToolSupport/Clean.swift
+  s_24e7b9264e42f0::t_f57b312fdf9532 203-204
+Tests/Matroska2Tests/MatroskaTests.swift
+  s_24e7b9264e42f0::t_5dd9db0eae5fd8 69-91
+Tests/Reference/compressed.mkc
+  s_24e7b9264e42f0::t_f5197a57e2f771 1-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fb9ea7d72d7952acd529aeee294248bab2503881",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
