@@ -1,0 +1,47 @@
+Native/Sources/FoundationExports/Strings.swift
+  s_24e7b9264e42f0::t_3f23c7627bdb5e 27-109
+Native/Sources/FoundationExports/Charsets.swift
+  s_24e7b9264e42f0::t_3f23c7627bdb5e 1-90
+Tests/Integration/native-exports.py
+  s_24e7b9264e42f0::t_95c37dfa3935f7 18,51,54,57-63
+  s_24e7b9264e42f0::t_9ad3c8e0579bbe 1-17,19-50,52-53,55-56,64-76
+Native/Sources/FoundationExports/Paths.swift
+  s_24e7b9264e42f0::t_a81eac19bcdf83 1-75
+Sources/CoreCFile/CorePath.swift
+  s_24e7b9264e42f0::t_a81eac19bcdf83 1-18,21-106
+  s_24e7b9264e42f0::t_343ee492bf498b 19-20
+.github/workflows/ci.yml
+  s_24e7b9264e42f0::t_139ed0ea63c15f 34-44
+README.md
+  s_b6d7c82804d32b::t_0bd7e7d71e6c15 46
+Tests/CoreCTests/CoreTests.swift
+  s_b6d7c82804d32b::t_29baba0eda41f3 10-21
+Tests/Integration/native-text.c
+  s_24e7b9264e42f0::t_3946b4c580f762 1-44
+Tests/Integration/native.sh
+  s_24e7b9264e42f0::t_00d717d6d67881 21-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dcd9c4cb177e786821d847ea4665f1e42fbee117",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    },
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
