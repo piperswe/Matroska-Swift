@@ -26,6 +26,25 @@ final class TrackRewriteTests: XCTestCase {
         return frames
     }
 
+    func testLegacyEyeTracksBecomeLinkedPlanesInVersionThree() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for (name, types): (String, [UInt64]) in [("left-right", [0, 1]), ("right-left", [1, 0])] {
+            let input = try XCTUnwrap(Bundle.module.url(forResource: "legacy-stereo-" + name, withExtension: "mkv", subdirectory: "Fixtures"))
+            let output = dir.appendingPathComponent(name + ".mkv")
+            XCTAssertEqual(MatroskaCommand.run("mkclean", arguments: ["--regression", input.path, output.path]), 0)
+            let doc = try MatroskaDocument(FileSource(output)), segment = try XCTUnwrap(doc.roots.last)
+            XCTAssertEqual(try doc.unsigned(doc.roots.first?[0x4287]), 3)
+            let tracks = try doc.tracks(in: segment)
+            XCTAssertEqual(tracks.map(\.codec), ["V_VP8", "V_VP8", "V_COMBINED"])
+            let table = try XCTUnwrap(segment[0x1654AE6B])
+            let planes = try XCTUnwrap(table.children.last?[0xE2]?[0xE3]).children
+            XCTAssertEqual(try planes.map { try doc.unsigned($0[0xE6]) }, types)
+            XCTAssertEqual(try planes.map { try doc.unsigned($0[0xE5]) }, tracks.prefix(2).map(\.uid))
+        }
+    }
+
     func testRepairDisplayAspectAndCrop() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

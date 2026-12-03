@@ -136,6 +136,7 @@ private struct SegmentWriter {
     let webM: Bool
     let version: Int
     let stereoTracks: Set<UInt64>
+    let legacyStereo: LegacyStereo
     let spool = FrameSpool()
     var updatedCompression: [UInt64: FrameEncoding] = [:]
     init(_ doc: MatroskaDocument, _ segment: IndexedElement, header: IndexedElement, options: CleanOptions, diagnostic: (String) -> Void) throws {
@@ -149,25 +150,32 @@ private struct SegmentWriter {
         scale = options.scale ?? defaultScale
         guard originalScale > 0, scale > 0 else { throw WireError("Zero timestamp scale") }
         let docType = try doc.text(header[0x4282])
-        let outputIsWebM = options.profile.map { $0 == 4 } ?? (docType == "webm")
-        webM = outputIsWebM
+        let sourceVersion = try doc.unsigned(header[0x4285], default: 1)!
+        guard sourceVersion <= 5 else { throw WireError("Unsupported document version") }
         let entries = (segment[0x1654AE6B]?.children ?? []).filter { $0.id == 0xAE }
-        tracks = try zip(inputTracks, entries).compactMap { track, entry in
+        let usable = try zip(inputTracks, entries).filter { track, entry in
             if let video = entry[0xE0] {
                 let width = try doc.unsigned(video[0xB0], default: 0)!, height = try doc.unsigned(video[0xBA], default: 0)!
                 let label = "The track \(track.number) at \(entry.header.position)"
                 if width == 0 || height == 0 {
                     diagnostic("\(label) has invalid pixel dimensions \(width)x\(height)!\r\n")
-                    return nil
+                    return false
                 }
                 if try doc.unsigned(video[0x54B2], default: 0) == 0 {
                     if try doc.unsigned(video[0x54B0]) == 0 {
                         diagnostic("\(label) has invalid display width 0!\r\n")
-                        return nil
+                        return false
                     }
-                    if try doc.unsigned(video[0x54BA]) == 0 { return nil }
+                    if try doc.unsigned(video[0x54BA]) == 0 { return false }
                 }
             }
+            return true
+        }
+        legacyStereo = try LegacyStereo(document: doc, entries: usable, enabled: docType == "matroska" && sourceVersion <= 2)
+        let upgraded = !legacyStereo.modes.isEmpty
+        let outputIsWebM = !upgraded && (options.profile.map { $0 == 4 } ?? (docType == "webm"))
+        webM = outputIsWebM
+        tracks = usable.compactMap { track, _ in
             if outputIsWebM && !Track.supportsWebM(type: track.type, codec: track.codec) {
                 diagnostic("Wrong codec '\(track.codec)' for profile 'webm' removing track \(track.number)\r\n")
                 return nil
@@ -177,9 +185,7 @@ private struct SegmentWriter {
         if segment[0x1654AE6B] != nil && tracks.isEmpty {
             throw CleanerFailure(code: -19, message: "No Tracks left to use!")
         }
-        let sourceVersion = try doc.unsigned(header[0x4285], default: 1)!
-        guard sourceVersion <= 5 else { throw WireError("Unsupported document version") }
-        version = options.profile.map { [0,1,2,3,2,1,4,5][$0] } ?? Int(sourceVersion)
+        version = upgraded ? 3 : options.profile.map { [0,1,2,3,2,1,4,5][$0] } ?? Int(sourceVersion)
         if version == 1, let simple = segment.children.lazy.filter({ $0.id == 0x1F43B675 })
             .compactMap({ $0[0xA3] }).first {
             let profileName = options.profile == 5 ? "matroska+DivX" : "matroska v1"
@@ -261,6 +267,9 @@ private struct SegmentWriter {
             if node.id == 0xE0 {
                 let dimensions = try VideoDimensions(node, document: doc)
                 var children = try node.children.compactMap { child -> Piece? in
+                    if let mode = legacyStereo.modes[node.header.position], child.id == 0x53B8 || child.id == 0x53B9 {
+                        return mode == 0 || stereo ? nil : try .value(0x53B8, .unsigned(mode))
+                    }
                     if dimensions.removed.contains(child.id) || (stereo && child.id == 0x53B8) { return nil }
                     if let value = dimensions.values[child.id] { return try .value(child.id, .unsigned(value)) }
                     return try retained(child)
@@ -322,7 +331,7 @@ private struct SegmentWriter {
     func trackTable(_ table: IndexedElement, laced: Set<UInt64>) throws -> Piece {
         let attachmentIDs = options.live ? [] : Set(try (segment[0x1941A469]?.children ?? [])
             .filter { $0.id == 0x61A7 }.compactMap { try doc.unsigned($0[0x46AE]) })
-        let entries: [Piece] = try table.children.filter { $0.id == 0xAE }.compactMap { entry in
+        var entries: [Piece] = try table.children.filter { $0.id == 0xAE }.compactMap { entry in
             guard let number = try doc.unsigned(entry[0xD7]) else {
                 throw WireError("Invalid track entry", at: entry.header.position)
             }
@@ -365,6 +374,22 @@ private struct SegmentWriter {
                 children.append(try .master(0x6D80, [.master(0x6240, fields)]))
             }
             return try checkedMaster(0xAE, children)
+        }
+        for combined in legacyStereo.combinations {
+            let excluded: Set<UInt32> = [0xD7, 0x83, 0x86, 0xB9, 0x9C, 0x6DE7, 0x6DF8, 0x23E383,
+                                         0x23314F, 0x55EE, 0x63A2, 0x7446, 0x6624]
+            var fields: [Piece] = try [.value(0xD7, .unsigned(combined.number)), .value(0x83, .unsigned(1)),
+                                       .value(0x86, .string("V_COMBINED"))]
+            for field in combined.original.children where !excluded.contains(field.id) {
+                if field.id == 0x73C5 { fields.append(try .value(field.id, .unsigned(combined.uid))) }
+                else if let piece = try retained(field) { fields.append(piece) }
+            }
+            let planes: [Piece] = try combined.planes.map {
+                try .master(0xE4, [.value(0xE5, .unsigned($0.uid)), .value(0xE6, .unsigned($0.type))])
+            }
+            fields.append(try .master(0xE2, [.master(0xE3, planes)]))
+            fields.append(try .value(0x9C, .unsigned(0)))
+            entries.append(try checkedMaster(0xAE, fields))
         }
         return try checkedMaster(0x1654AE6B, entries)
     }

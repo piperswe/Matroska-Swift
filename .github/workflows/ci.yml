@@ -25,6 +25,7 @@ jobs:
         run: |
           swift run -c release mkcleanreg Tests/Reference/pcm.mkc --quiet --corpus Tests/Matroska2Tests/Fixtures
           swift run -c release mkcleanreg Tests/Reference/compressed.mkc --quiet --corpus Tests/Matroska2Tests/Fixtures
+          swift run -c release mkcleanreg Tests/Reference/stereo.mkc --quiet --corpus Tests/Matroska2Tests/Fixtures
       - run: swift build -c release --package-path Native
       - name: Test public C clients and schema generators
         shell: bash
