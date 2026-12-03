@@ -10,15 +10,27 @@ extern err_t ms_get(void *, dataid, void *, size_t);
 extern err_t ms_set(void *, dataid, const void *, size_t);
 extern void *ms_set_data(void *, dataid, datatype, const void *);
 
+extern void ms_install_element(ebml_element_vmt *);
+extern void ms_install_stream(stream_vmt *);
+filepos_t ms_stream_seek(void *p, filepos_t at, int whence) { return Stream_Seek(p, at, whence); }
+err_t ms_stream_read(void *p, void *data, size_t n, size_t *used) { return Stream_Read(p, data, n, used); }
+err_t ms_stream_write(void *p, const void *data, size_t n, size_t *used) { return Stream_Write(p, data, n, used); }
+
 void ms_init_node(node *n, nodecontext *context, fourcc_t id) {
-    nodetree_vmt *vmt = calloc(1, sizeof(*vmt));
+    size_t size = ms_is_part(id, STREAM_CLASS) ? sizeof(stream_vmt) :
+        ms_is_part(id, EBML_ELEMENT_CLASS) ? sizeof(ebml_element_vmt) : sizeof(nodetree_vmt);
+    nodetree_vmt *vmt = calloc(1, size);
     if (!vmt) return;
     vmt->Base.Context = context;
     vmt->Base.ClassId = id;
     vmt->Base.Get = ms_get;
     vmt->Base.Set = ms_set;
     vmt->Base.SetData = ms_set_data;
-    vmt->SetParent = ms_set_parent;
+    if (ms_is_part(id, STREAM_CLASS)) ms_install_stream((stream_vmt *)vmt);
+    else {
+        vmt->SetParent = ms_set_parent;
+        if (ms_is_part(id, EBML_ELEMENT_CLASS)) ms_install_element((ebml_element_vmt *)vmt);
+    }
     n->VMT = vmt;
     n->RefCount = 1;
 #ifdef CONFIG_DEBUGCHECKS
@@ -30,6 +42,7 @@ nodecontext *ms_context(const void *p) { return p && ((const node *)p)->VMT ? No
 fourcc_t ms_class(const void *p) { return p && ((const node *)p)->VMT ? Node_ClassId(p) : 0; }
 size_t ms_class_size(fourcc_t id) {
     switch (id) {
+        case FILE_CLASS: case MEMSTREAM_CLASS: return sizeof(stream);
         case NODE_CLASS: case NODETREE_CLASS: return sizeof(nodetree);
         case EBML_INTEGER_CLASS: case EBML_DATE_CLASS: case EBML_SINTEGER_CLASS:
         case EBML_BOOLEAN_CLASS: return sizeof(ebml_integer);
@@ -37,12 +50,12 @@ size_t ms_class_size(fourcc_t id) {
         case EBML_STRING_CLASS: case EBML_UNISTRING_CLASS: return sizeof(ebml_string);
         case MATROSKA_BLOCK_CLASS: return sizeof(matroska_block);
         case EBML_DUMMY_ID: return sizeof(ebml_dummy);
-        case EBML_BINARY_CLASS: case MATROSKA_SEGMENTUID_CLASS: case MATROSKA_BIGBINARY_CLASS:
+        case EBML_CRC_CLASS: case EBML_BINARY_CLASS: case MATROSKA_SEGMENTUID_CLASS: case MATROSKA_BIGBINARY_CLASS:
             return sizeof(ebml_binary);
         case EBML_MASTER_CLASS: case MATROSKA_BLOCKGROUP_CLASS: case MATROSKA_CUEPOINT_CLASS:
         case MATROSKA_CLUSTER_CLASS: case MATROSKA_SEEKPOINT_CLASS: case MATROSKA_ATTACHMENT_CLASS:
         case MATROSKA_TRACKENTRY_CLASS: return sizeof(ebml_master);
-        case EBML_ELEMENT_CLASS: case EBML_CRC_CLASS: case EBML_VOID_CLASS: return sizeof(ebml_element);
+        case EBML_ELEMENT_CLASS: case EBML_VOID_CLASS: return sizeof(ebml_element);
         default: return 0;
     }
 }
@@ -139,7 +152,8 @@ bool_t ms_is_part(fourcc_t id, fourcc_t base) {
     if (!id) return 0;
     if (id == base || base == NODE_CLASS) return 1;
     switch(id) {
-        case NODE_CLASS: case NODECONTEXT_CLASS: return 0;
+        case FILE_CLASS: case MEMSTREAM_CLASS: return base == STREAM_CLASS;
+        case STREAM_CLASS: case NODE_CLASS: case NODECONTEXT_CLASS: return 0;
         case NODETREE_CLASS: return 0;
         case EBML_ELEMENT_CLASS: return base == NODETREE_CLASS;
         case MATROSKA_CLUSTER_CLASS: case MATROSKA_CUEPOINT_CLASS: case MATROSKA_SEEKPOINT_CLASS:

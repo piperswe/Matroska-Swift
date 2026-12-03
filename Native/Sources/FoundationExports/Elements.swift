@@ -27,9 +27,16 @@ public func createElement(_ any: ConstRaw?, _ ctx: UnsafePointer<ebml_context>?,
     e.pointee.SizePosition = -1
     e.pointee.DefaultSize = -1
     e.pointee.bNeedDataSizeUpdate = 1
+    switch nativeKind(ptr) {
+    case .integer, .uinteger: e.pointee.DefaultSize = 1
+    case .float: e.pointee.DefaultSize = 4
+    case .date: e.pointee.DefaultSize = 8
+    case .master where defaults != 0: addMandatory(ptr, defaults, profile); markChanged(ptr)
+    default: break
+    }
     if defaults != 0 && ctx.pointee.HasDefault != 0 {
         let val = ctx.pointee.DefaultValue
-        switch Matroska.schema.elements[ctx.pointee.Id]?.kind {
+        switch nativeKind(ptr) {
         case .string, .utf8: _ = setString(ptr, UnsafePointer<CChar>(bitPattern: val))
         case .float: setFloat(ptr, Double(val))
         case .integer, .uinteger, .date: setInteger(ptr, Int64(val))
@@ -65,10 +72,11 @@ public func setSizeLength(_ ptr: Raw?, _ len: UInt8) { if len <= 8 { element(ptr
 @_cdecl("EBML_ElementPosition")
 public func position(_ ptr: Raw?) -> filepos_t { element(ptr)?.pointee.ElementPosition ?? -1 }
 @_cdecl("EBML_ElementPositionEnd")
-public func endPosition(_ ptr: Raw?) -> filepos_t { finiteSize(ptr) == 0 ? -1 : element(ptr)?.pointee.EndPosition ?? -1 }
+public func endPosition(_ ptr: Raw?) -> filepos_t { element(ptr)?.pointee.EndPosition ?? -1 }
 @_cdecl("EBML_ElementPositionData")
 public func dataPosition(_ ptr: Raw?) -> filepos_t {
     guard let e = element(ptr), e.pointee.SizePosition >= 0 else { return -1 }
+    if finiteSize(ptr) == 0 { return sizeLength(ptr) == 0 ? -1 : e.pointee.SizePosition + filepos_t(sizeLength(ptr)) }
     return e.pointee.SizePosition + filepos_t(sizeWidth(e.pointee.DataSize,sizeLength(ptr),1))
 }
 @_cdecl("EBML_IntegerValue")

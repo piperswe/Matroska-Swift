@@ -6,6 +6,9 @@
 #include <matroska2/matroska.h>
 #include <matroska2/matroska_classes.h>
 #include <corec/memheap.h>
+#include <corec/helpers/file/file.h>
+#include <corec/helpers/file/streams.h>
+#include <corec/helpers/date/date.h>
 
 // Fixed-signature accessors for the public Core-C virtual tables and C macros.
 void ms_init_node(node *, nodecontext *, fourcc_t);
@@ -16,4 +19,11 @@ size_t ms_class_size(fourcc_t);
 fourcc_t ms_context_class(void);
 bool_t ms_is_part(fourcc_t id, fourcc_t base);
 void ms_init_semantics(void);
+enum { MS_FILE = FILE_CLASS, MS_MEMORY = MEMSTREAM_CLASS, MS_STREAM = STREAM_CLASS,
+       MS_MASTER = EBML_MASTER_CLASS, MS_ELEMENT = EBML_ELEMENT_CLASS,
+       MS_UNSIGNED = EBML_INTEGER_CLASS, MS_SIGNED = EBML_SINTEGER_CLASS,
+       MS_FLOAT = EBML_FLOAT_CLASS, MS_STRING = EBML_STRING_CLASS, MS_DATE = EBML_DATE_CLASS };
+filepos_t ms_stream_seek(void *, filepos_t, int);
+err_t ms_stream_read(void *, void *, size_t, size_t *);
+err_t ms_stream_write(void *, const void *, size_t, size_t *);
 #endif

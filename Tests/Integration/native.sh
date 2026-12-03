@@ -13,5 +13,5 @@ for name in string_test file_test node_test; do
     if grep -q failed "$work/$name.log"; then cat "$work/$name.log"; exit 1; fi
 done
 "${compiler[@]}" "$root/Tests/Integration/native-client.c" -lMatroskaNative -o "$work/client"
-"$work/client"
+"$work/client" "$root/Tests/Matroska2Tests/Fixtures/pcm.mka"
 echo "All three upstream C drivers and the downstream client passed."

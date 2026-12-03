@@ -14,6 +14,7 @@ final class NodeStorage {
     var properties: [dataid: Property] = [:]
     var value: UnsafeMutableRawPointer?
     var infinite = false
+    var streamState: NativeStream?
     deinit {
         for property in properties.values { free(property.bytes) }
         free(value)
@@ -62,6 +63,7 @@ public func nodeCreate(_ any: ConstRaw?, _ kind: UInt32) -> Raw? {
     let size = ms_class_size(kind)
     guard size > 0, let raw = calloc(1, size) else { return nil }
     initialize(raw, context: ctx, kind: kind)
+    if ms_is_part(kind, UInt32(MS_STREAM)) != 0 { storage(raw)?.streamState = NativeStream() }
     return raw
 }
 @_cdecl("Node_AddRef")
@@ -76,6 +78,7 @@ public func releaseNode(_ raw: Raw?) {
     let tree = raw.assumingMemoryBound(to: nodetree.self)
     tree.pointee.Base.RefCount -= 1
     if tree.pointee.Base.RefCount != 0 { return }
+    if isPart(raw, UInt32(MS_STREAM)) != 0 { dispose(raw); free(raw); return }
     _ = setParent(raw, nil, nil)
     while let child = tree.pointee.Children {
         _ = setParent(Raw(child), nil, nil)
@@ -123,6 +126,7 @@ public func isPart(_ ptr: ConstRaw?, _ kind: UInt32) -> bool_t { ms_is_part(ms_c
 @_cdecl("ms_set")
 public func setProperty(_ ptr: Raw?, _ id: dataid, _ value: ConstRaw?, _ count: Int) -> err_t {
     guard let object = storage(ptr), count >= 0 else { return -4 }
+    if let stream = object.streamState, let result = stream.set(id, value, count) { return result }
     let type = object.properties[id]?.type ?? 0
     return replaceProperty(object, id, type, value, count) == nil && value != nil ? -2 : 0
 }
@@ -144,6 +148,7 @@ private extension Dictionary {
 }
 @_cdecl("ms_get")
 public func getProperty(_ ptr: Raw?, _ id: dataid, _ out: Raw?, _ count: Int) -> err_t {
+    if let stream = storage(ptr)?.streamState, let result = stream.get(id, out, count) { return result }
     guard let property = storage(ptr)?.properties[id] else { return -12 }
     guard count >= property.count, let out else { return -1 }
     memcpy(out, property.bytes, property.count)

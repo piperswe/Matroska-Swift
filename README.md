@@ -43,7 +43,7 @@ swift run mkparts --split concatenated.mkv
 
 `ebmltree` inspects generic EBML. `spectool` generates Swift schema rows, foundation C semantics, the public C header and the legacy documentation table. C, header and documentation generation require `xsltproc`. The checked-in XML reproduces the generated C and header at the pinned foundation revision. [Schema source](https://github.com/ietf-wg-cellar/matroska-specification/blob/f218145fd36a4a19715f139e941bf9bb1fa6c17f/ebml_matroska.xml)
 
-The optional [Native package](Native/Package.swift) produces the `MatroskaNative` dynamic library. Its installed-style headers live in `Native/Sources/FoundationABI/include`. Supported calls include the upstream Core-C test drivers and the node, wire and element operations in the [downstream C client](Tests/Integration/native-client.c). The native package currently implements a subset of the declarations and virtual methods in those headers.
+The optional [Native package](Native/Package.swift) produces the `MatroskaNative` dynamic library. Its installed-style headers live in `Native/Sources/FoundationABI/include`. The [downstream C client](Tests/Integration/native-client.c) reads tracks from a Matroska file, writes and rereads EBML through caller-owned memory, checks element positions, and detects a changed CRC through the public C headers. The native package currently implements a subset of the declarations and virtual methods in those headers.
 
 ## Testing
 
