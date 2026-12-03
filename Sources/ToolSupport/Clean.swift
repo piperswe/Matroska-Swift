@@ -211,7 +211,6 @@ private struct SegmentWriter {
         var clusters: [Piece] = [], cues: [Cue] = [], children: [Piece] = []
         var laced = Set<UInt64>()
         var base: Int64 = 0
-        var haveBlock = false
         var previousBase: Int64?
         let cueTrack = tracks.first(where: { $0.type == 1 })?.number ?? tracks.first?.number
         func flush() throws {
@@ -222,22 +221,20 @@ private struct SegmentWriter {
             clusters.append(try .master(0x1F43B675, children, live: options.live))
             previousBase = base
             children = []
-            haveBlock = false
         }
-        for cluster in segment.children where cluster.id == 0x1F43B675 {
-            let rawBase = try doc.unsigned(cluster[0xE7], default: 0)!
-            let (shiftedBase, overflow) = rawBase.addingReportingOverflow(options.live ? 12345 : 0)
-            guard !overflow, let clusterTime = Int64(exactly: shiftedBase) else { throw CoreError.limitExceeded }
-            if !options.remux || children.isEmpty {
-                try flush()
-                base = try scaled(clusterTime)
-                if let previousBase, previousBase >= base {
-                    guard previousBase < .max else { throw CoreError.limitExceeded }
-                    base = previousBase + 1
-                }
-                children = [try .value(0xE7, .unsigned(UInt64(base)))]
+        let originals = try inputClusters(doc, segment, live: options.live)
+        let layout = options.remux ? try remux(originals, document: doc, tracks: tracks, scale: originalScale) : originals
+        for cluster in layout {
+            try flush()
+            base = try scaled(cluster.timestamp)
+            if let previousBase, previousBase >= base {
+                guard previousBase < .max else { throw CoreError.limitExceeded }
+                base = previousBase + 1
             }
-            for child in cluster.children {
+            children = [try .value(0xE7, .unsigned(UInt64(base)))]
+            for slot in cluster.children {
+                let child = slot.node
+                let clusterTime = slot.clusterTime
                 guard let item = child.id == 0xA3 ? child : child[0xA1] else {
                     if ![0xE7,0xA7,0xAB].contains(child.id), let piece = try retained(child) { children.append(piece) }
                     continue
@@ -247,30 +244,41 @@ private struct SegmentWriter {
                 guard prefix.count >= number.width + 3 else { throw WireError("Incomplete block header") }
                 let relative = Int16(bitPattern: UInt16(prefix[number.width]) << 8 | UInt16(prefix[number.width + 1]))
                 let flags = prefix[number.width + 2]
-                if flags & 6 != 0 { laced.insert(number.value) }
+                if slot.block.map({ $0.lacing != .none }) ?? (flags & 6 != 0) { laced.insert(number.value) }
                 let (pts, overflow) = clusterTime.addingReportingOverflow(Int64(relative))
                 guard !overflow else { throw CoreError.limitExceeded }
                 let time = try scaled(pts)
                 let key = child.id == 0xA3 ? flags & 128 != 0 : child[0xFB] == nil
-                if (options.remux && haveBlock && key && number.value == cueTrack) || Int16(exactly: time - base) == nil {
+                if Int16(exactly: time - base) == nil {
                     try flush()
                     base = max(0, time)
                     children = [try .value(0xE7, .unsigned(UInt64(base)))]
                 }
-                guard let newRelative = Int16(exactly: time - base) else { throw WireError("Block timestamp out of range") }
+                var relativeTicks = time - base
+                if slot.frameOffset != 0 {
+                    guard let tick = Int64(exactly: scale) else { throw CoreError.limitExceeded }
+                    let (distance, productOverflow) = relativeTicks.multipliedReportingOverflow(by: tick)
+                    let (adjusted, additionOverflow) = distance.addingReportingOverflow(slot.frameOffset)
+                    guard !productOverflow, !additionOverflow else { throw CoreError.limitExceeded }
+                    relativeTicks = adjusted / tick
+                }
+                guard let newRelative = Int16(exactly: relativeTicks) else { throw WireError("Block timestamp out of range") }
                 if key && number.value == cueTrack && time >= 0 && cues.last?.cluster != clusters.count,
                    cues.last.map({ UInt64(time) >= $0.time && UInt64(time) - $0.time >= 1 + (800_000_000 - 1) / scale }) ?? true {
                     cues.append(.init(time: UInt64(time), track: number.value, cluster: clusters.count))
                 }
                 let blockPiece: Piece
                 if let zlib = updatedCompression[number.value], let track = tracks.first(where: { $0.number == number.value }) {
-                    var block = try doc.block(item)
+                    var block = try slot.block ?? doc.block(item)
                     block.timestamp = newRelative
                     block.frames = try block.frames.map {
                         let frame = try track.decode($0)
                         return zlib ? try ContentCompression.deflate(frame) : frame
                     }
                     if block.lacing == .fixed && block.frames.contains(where: { $0.count != block.frames[0].count }) { block.lacing = .ebml }
+                    blockPiece = try .value(item.id, .binary(block.encoded()))
+                } else if var block = slot.block {
+                    block.timestamp = newRelative
                     blockPiece = try .value(item.id, .binary(block.encoded()))
                 } else if newRelative != relative {
                     let pos = item.header.dataPosition + UInt64(number.width)
@@ -281,7 +289,6 @@ private struct SegmentWriter {
                 else {
                     children.append(try .master(child.id, child.children.compactMap { $0.id == 0xA1 ? blockPiece : try retained($0) }))
                 }
-                haveBlock = true
             }
         }
         try flush()

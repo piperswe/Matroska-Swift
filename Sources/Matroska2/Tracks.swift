@@ -11,6 +11,7 @@ public struct Track: Sendable {
     public let codec: String
     public let codecPrivate: Data
     public let encodings: [Encoding]
+    public let sampleRate: Double?
     public let defaultDuration: UInt64?
     public func decode(_ bytes: Data, scope: UInt64 = 1, limit: Int = 64 << 20) throws -> Data {
         var result = bytes
@@ -55,9 +56,15 @@ extension MatroskaDocument {
                     compression: encrypted ? nil : ContentCompression(rawValue: algorithm),
                     settings: compression?[0x4255].map { try reader.payload(of: $0.header) } ?? Data())
             }.sorted { $0.order < $1.order }
+            let rate: Double?
+            switch try entry[0xE1]?[0xB5].map({ try value($0) }) {
+            case .float32(let hz): rate = Double(hz)
+            case .float64(let hz): rate = hz
+            default: rate = nil
+            }
             return try Track(number: number, uid: uid, type: type, codec: codec,
                 codecPrivate: entry[0x63A2].map { try reader.payload(of: $0.header) } ?? Data(),
-                encodings: encodings, defaultDuration: unsigned(entry[0x23E383]))
+                encodings: encodings, sampleRate: rate, defaultDuration: unsigned(entry[0x23E383]))
         }
     }
 }

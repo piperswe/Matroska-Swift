@@ -71,6 +71,20 @@ public struct Block: Equatable, Sendable {
         })
     }
 
+    public func preferredLacing() throws -> Lacing {
+        guard frames.count > 1 else { return .none }
+        if frames.allSatisfy({ $0.count == frames[0].count }) { return .fixed }
+        let sizes = frames.dropLast().map(\.count)
+        let xiph = sizes.reduce(0) { $0 + $1 / 255 + 1 }
+        var ebml = try VInt.encode(UInt64(sizes[0])).count
+        var difference = sizes.last! % 255
+        for size in sizes.dropFirst() {
+            difference = size - difference
+            ebml += (1...8).first { UInt64(difference.magnitude) <= VInt.mask($0) >> 1 } ?? 8
+        }
+        return xiph < ebml ? .xiph : .ebml
+    }
+
     public func encoded() throws -> Data {
         guard track > 0, (1...256).contains(frames.count), lacing != .none || frames.count == 1 else {
             throw WireError("Invalid track or frame count")

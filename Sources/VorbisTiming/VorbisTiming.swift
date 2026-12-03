@@ -31,6 +31,14 @@ public struct VorbisTiming: Sendable {
         guard try bits.read(1) == 1 else { throw Failure.invalidHeader }
         self.modes = modes
     }
+    /// Historical mkclean uses the high mode bits when calculating lace split points.
+    /// Keep that policy distinct from the standard Vorbis packet mode decoder.
+    public func foundationBlockSize(for packet: Data) throws -> Int {
+        guard let first = packet.first else { throw Failure.truncated }
+        let mode = Int(first & 0x7F) >> (7 - bitWidth(modes.count - 1))
+        guard modes.indices.contains(mode) else { throw Failure.invalidMode }
+        return blockSizes[modes[mode] ? 1 : 0]
+    }
     public func blockSize(for packet: Data) throws -> Int {
         var bits = Bits(Data(packet))
         guard try bits.read(1) == 0 else { throw Failure.invalidMode }
