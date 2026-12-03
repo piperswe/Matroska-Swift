@@ -1,4 +1,5 @@
-#define CONFIG_DEBUGCHECKS
+/* Match the reference release ABI regardless of the downstream assertion mode. */
+/* #undef CONFIG_DEBUGCHECKS */
 /* #undef CONFIG_DEBUG_LEAKS */
 #define CONFIG_STDIO
 

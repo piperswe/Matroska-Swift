@@ -20,6 +20,18 @@ final class MatroskaTests: XCTestCase {
         XCTAssertThrowsError(try BlockLayout(payloadSize: 4) { 0 })
     }
 
+    func testUnevenFixedLaceInFoundationReader() throws {
+        let bytes = Data([0x81, 0, 0, 4, 2, 1, 2, 3, 4, 5, 6, 7])
+        XCTAssertThrowsError(try Block(bytes))
+        var cursor = bytes.startIndex
+        let header = try BlockLayout(payloadSize: bytes.count, allowTruncatedFixedLace: true) {
+            defer { cursor += 1 }
+            return bytes[cursor]
+        }
+        XCTAssertEqual(header.frameSizes, [2, 2, 2])
+        XCTAssertEqual(header.headerSize, 5)
+    }
+
     func testLaces() throws {
         for mode in Lacing.allCases {
             let sizes = mode == .none ? [1] : (mode == .fixed ? [10,10,10] : [257,256,4,500,1,0])

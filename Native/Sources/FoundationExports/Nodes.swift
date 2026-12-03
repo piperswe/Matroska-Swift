@@ -11,6 +11,14 @@ final class NodeStorage {
         let bytes: UnsafeMutableRawPointer
         let count: Int
     }
+    var dynamicSizes: [UInt:Int] = [:]
+    var nativeClass: NativeClass?
+    var registry: ClassRegistry?
+    var ownsAllocation = false
+    var createdClasses: [NativeClass] = []
+    var observers: [dataid:[NativeObserver]] = [:]
+    var notifying = Set<dataid>()
+    var collectors: [NativeCollector] = []
     var encodedFrames: [Data]?
     var pointer: Raw?
     weak var readInfo: NodeStorage?
@@ -27,23 +35,38 @@ final class NodeStorage {
         free(value)
     }
 }
-func storage(_ p: ConstRaw?) -> NodeStorage? {
-    guard let ptr = p?.assumingMemoryBound(to: node.self).pointee.Data else { return nil }
-    return Unmanaged<NodeStorage>.fromOpaque(Raw(ptr)).takeUnretainedValue()
+// C callers own the node layout, including its linked list of dynamic data. Attach Swift
+// state separately so stack-constructed nodes and shared class vtables retain that layout.
+private final class ManagedNodes: @unchecked Sendable {
+    static let shared = ManagedNodes()
+    private let lock = NSLock()
+    private var states: [UInt:NodeStorage] = [:]
+    subscript(_ p: ConstRaw) -> NodeStorage? {
+        get { lock.lock(); defer { lock.unlock() }; return states[UInt(bitPattern:p)] }
+        set { lock.lock(); defer { lock.unlock() }; states[UInt(bitPattern:p)] = newValue }
+    }
 }
-private func initialize(_ raw: Raw, context: UnsafeMutablePointer<nodecontext>, kind: UInt32) {
+func storage(_ p: ConstRaw?) -> NodeStorage? { p.flatMap { ManagedNodes.shared[$0] } }
+private func initialize(_ raw: Raw, context: UnsafeMutablePointer<nodecontext>, kind: UInt32, descriptor: NativeClass? = nil) {
     let n = raw.assumingMemoryBound(to: node.self)
-    ms_init_node(n, context, kind)
+    if let descriptor { ms_node_header(n,descriptor.vmt,kind) }
+    else { ms_init_node(n,context,kind) }
     let state = NodeStorage()
     state.pointer = raw
-    n.pointee.Data = Unmanaged.passRetained(state).toOpaque().assumingMemoryBound(to: nodedata.self)
+    state.nativeClass = descriptor
+    ManagedNodes.shared[raw] = state
 }
 private func dispose(_ raw: Raw) {
     let n = raw.assumingMemoryBound(to: node.self)
-    if let data = n.pointee.Data { Unmanaged<NodeStorage>.fromOpaque(Raw(data)).release() }
-    ms_done_node(n)
+    let shared = storage(raw)?.nativeClass != nil
+    while let data = n.pointee.Data { unlinkData(raw,data,nil) }
+    let retained = storage(raw)
+    ManagedNodes.shared[raw] = nil
+    withExtendedLifetime(retained) {}
+    n.pointee.Data = nil
+    if shared { n.pointee.VMT = nil }
+    else { ms_done_node(n) }
 }
-
 @_cdecl("NodeContext_Init")
 public func contextInit(_ ptr: Raw?, _ custom: ConstRaw?, _ heap: ConstRaw?, _ constHeap: ConstRaw?) {
     guard let ptr else { return }
@@ -51,11 +74,33 @@ public func contextInit(_ ptr: Raw?, _ custom: ConstRaw?, _ heap: ConstRaw?, _ c
     let ctx = ptr.assumingMemoryBound(to: nodecontext.self)
     initialize(ptr, context: ctx, kind: ms_context_class())
     ctx.pointee.NodeHeap = heap?.assumingMemoryBound(to: cc_memheap.self) ?? MemHeap_GetDefault()
+    ctx.pointee.Base.Found = 1
     ctx.pointee.NodeConstHeap = constHeap?.assumingMemoryBound(to: cc_memheap.self) ?? ctx.pointee.NodeHeap
+    let classes = ClassRegistry(ctx)
+    storage(ptr)?.registry = classes
+    let meta = custom?.assumingMemoryBound(to:nodemeta.self)
+    if let meta { registerClass(ptr,meta) }
+    let id = meta.map { UInt32(truncatingIfNeeded:$0.pointee.Data) } ?? ms_context_class()
+    if let cls = classes.find(id) {
+        let n = ptr.assumingMemoryBound(to:node.self)
+        ms_done_node(n)
+        ms_node_header(n,cls.vmt,id)
+        storage(ptr)?.nativeClass = cls
+        _ = constructFields(ptr,cls)
+    }
+    classes.singletons[id] = ptr
+    _ = "corec v1.0.0".withCString { setData(ptr,dataid(NODECONTEXT_COREC_VERSION),datatype(TYPE_STRING),$0) }
 }
 @_cdecl("NodeContext_Done")
 public func contextDone(_ ptr: Raw?) {
-    if let ptr { dispose(ptr); memset(ptr, 0, MemoryLayout<nodecontext>.size) }
+    if let ptr {
+        let classes = storage(ptr)?.registry
+        for value in classes?.singletons.values.map({ $0 }) ?? [] where value != ptr { releaseNode(value) }
+        classes?.singletons.removeAll()
+        destroyFields(ptr)
+        dispose(ptr)
+        memset(ptr, 0, MemoryLayout<nodecontext>.size)
+    }
 }
 @_cdecl("ParserContext_Init")
 public func parserInit(_ ptr: Raw?, _ custom: ConstRaw?, _ heap: ConstRaw?, _ constHeap: ConstRaw?) {
@@ -63,7 +108,12 @@ public func parserInit(_ ptr: Raw?, _ custom: ConstRaw?, _ heap: ConstRaw?, _ co
     memset(ptr, 0, MemoryLayout<parsercontext>.size)
     contextInit(ptr, custom, heap, constHeap)
     let ctx = ptr.assumingMemoryBound(to: parsercontext.self)
+    ctx.pointee.Base.ExternalStr = { base,kind,id in
+        guard let base else { return nil }
+        return tableFind(&Raw(base).assumingMemoryBound(to:parsercontext.self).pointee.StrTab,kind,id)
+    }
     tableInit(&ctx.pointee.StrTab,ctx.pointee.Base.NodeConstHeap,5120)
+    fileInit(ptr)
 }
 @_cdecl("ParserContext_Done")
 public func parserDone(_ ptr: Raw?) {
@@ -73,12 +123,31 @@ public func parserDone(_ ptr: Raw?) {
 
 @_cdecl("NodeCreate")
 public func nodeCreate(_ any: ConstRaw?, _ kind: UInt32) -> Raw? {
-    guard let ctx = ms_context(any) else { return nil }
-    let size = ms_class_size(kind)
-    guard size > 0, let raw = calloc(1, size) else { return nil }
-    initialize(raw, context: ctx, kind: kind)
-    if ms_is_part(kind, UInt32(MS_STREAM)) != 0 { storage(raw)?.streamState = NativeStream() }
+    guard let ctx = ms_context(any), let cls = registry(any)?.find(kind),
+          Int32(cls.ptr.pointee.Flags) & CFLAG_ABSTRACT == 0 else { return nil }
+    if let existing = registry(any)?.singletons[kind] { addRef(existing); return existing }
+    guard let heap = ctx.pointee.NodeHeap, let raw = heap.pointee.Alloc(heap,cls.size) else { return nil }
+    memset(raw,0,cls.size)
+    initialize(raw,context:ctx,kind:kind,descriptor:cls)
+    storage(raw)?.ownsAllocation = true
+    if cls.derives(UInt32(MS_STREAM)) { storage(raw)?.streamState = NativeStream() }
+    guard constructFields(raw,cls) == 0 else { releaseNode(raw); return nil }
     return raw
+}
+@_cdecl("Node_Constructor")
+public func construct(_ any: Raw?, _ raw: Raw?, _ size: Int, _ kind: UInt32) -> err_t {
+    guard let raw, let ctx = ms_context(any), let cls = registry(any)?.find(kind), size == 0 || size >= cls.size else { return -4 }
+    memset(raw,0,cls.size)
+    initialize(raw,context:ctx,kind:kind,descriptor:cls)
+    let code = constructFields(raw,cls)
+    if code != 0 { destroyFields(raw); dispose(raw) }
+    return code
+}
+@_cdecl("Node_Destructor")
+public func destruct(_ raw: Raw?) {
+    guard let raw else { return }
+    destroyFields(raw)
+    dispose(raw)
 }
 @_cdecl("Node_AddRef")
 public func addRef(_ raw: Raw?) { raw?.assumingMemoryBound(to: node.self).pointee.RefCount += 1 }
@@ -92,11 +161,15 @@ public func releaseNode(_ raw: Raw?) {
     let tree = raw.assumingMemoryBound(to: nodetree.self)
     tree.pointee.Base.RefCount -= 1
     if tree.pointee.Base.RefCount != 0 { return }
-    if isPart(raw, UInt32(MS_STREAM)) != 0 { dispose(raw); free(raw); return }
-    _ = setParent(raw, nil, nil)
-    while let child = tree.pointee.Children {
-        _ = setParent(Raw(child), nil, nil)
-        releaseNode(Raw(child))
+    let cls = storage(raw)?.nativeClass, heap = ms_context(raw)?.pointee.NodeHeap
+    let owned = storage(raw)?.ownsAllocation == true
+    _ = notifyNode(raw,dataid(NODE_DELETING))
+    if isPart(raw,UInt32(MS_TREE)) != 0 {
+        _ = setParent(raw, nil, nil)
+        while let child = tree.pointee.Children {
+            _ = setParent(Raw(child), nil, nil)
+            releaseNode(Raw(child))
+        }
     }
     if let b = blockPointer(raw) {
         arrayClear(&b.pointee.Data)
@@ -107,8 +180,9 @@ public func releaseNode(_ raw: Raw?) {
     if isPart(raw, UInt32(MS_BINARY)) != 0 || ms_class(raw) == EBML_getContextEbmlCrc32().pointee.Class {
         arrayClear(&raw.assumingMemoryBound(to: ebml_binary.self).pointee.Data)
     }
+    destroyFields(raw)
     dispose(raw)
-    free(raw)
+    if owned, let heap, let cls { heap.pointee.Free(heap,raw,cls.size) }
 }
 
 @_cdecl("ms_set_parent")
@@ -144,13 +218,14 @@ public func setParent(_ raw: Raw?, _ newParent: Raw?, _ before: Raw?) -> err_t {
     return 0
 }
 @_cdecl("Node_IsPartOf")
-public func isPart(_ ptr: ConstRaw?, _ kind: UInt32) -> bool_t { ms_is_part(ms_class(ptr), kind) }
+public func isPart(_ ptr: ConstRaw?, _ kind: UInt32) -> bool_t { storage(ptr)?.nativeClass?.derives(kind) == true ? 1 : 0 }
 
 @_cdecl("ms_set")
 public func setProperty(_ ptr: Raw?, _ id: dataid, _ value: ConstRaw?, _ count: Int) -> err_t {
     guard let object = storage(ptr), count >= 0 else { return -4 }
     if let stream = object.streamState, let result = stream.set(id, value, count) { return result }
-    let type = object.properties[id]?.type ?? 0
+    if let code = setDefinedField(ptr,id,value,count) { return code }
+    let type = object.properties[id]?.type ?? datatype(id == dataid(NODE_ID) ? TYPE_STRING : 0)
     return replaceProperty(object, id, type, value, count) == nil && value != nil ? -2 : 0
 }
 private func replaceProperty(_ object: NodeStorage, _ id: dataid, _ type: datatype, _ value: ConstRaw?, _ count: Int) -> Raw? {
@@ -172,29 +247,78 @@ private extension Dictionary {
 @_cdecl("ms_get")
 public func getProperty(_ ptr: Raw?, _ id: dataid, _ out: Raw?, _ count: Int) -> err_t {
     if let stream = storage(ptr)?.streamState, let result = stream.get(id, out, count) { return result }
-    guard let property = storage(ptr)?.properties[id] else { return -12 }
+    if let code = getDefinedField(ptr,id,out,count) { return code }
+    guard let property = storage(ptr)?.properties[id] else {
+        if let d = dynamicEntries(ptr).first(where: { $0.pointee.Code >> 8 == id }) {
+            return readNodeData(ptr,id,datatype(d.pointee.Code & 255),out,count)
+        }
+        return -12
+    }
     guard count >= property.count, let out else { return -1 }
     memcpy(out, property.bytes, property.count)
     return 0
 }
 @_cdecl("ms_set_data")
 public func setData(_ ptr: Raw?, _ id: dataid, _ type: datatype, _ value: ConstRaw?) -> Raw? {
-    guard let object = storage(ptr) else { return nil }
-    let count = type == TYPE_STRING ? value.map { strlen($0.assumingMemoryBound(to: CChar.self)) + 1 } ?? 0 : NodeTypeSize(type)
-    return replaceProperty(object, id, type, value, count)
+    guard let ptr else { return nil }
+    let n = nodeDataSize(ptr,id,type,value,META_PARAM_UNSET)
+    if let value, n > 0, UnsafeRawBufferPointer(start:value,count:n).contains(where: { $0 != 0 }) {
+        if let existing = getData(ptr,id,type), NodeTypeSize(type) != Int(MS_MAX_DATA) {
+            memmove(existing,value,n)
+            return existing
+        }
+        let old = dynamicEntries(ptr).first { $0.pointee.Code == codeFor(id,type) }
+        guard let result = addData(ptr,id,type,value) else { return nil }
+        if let old { removeEntry(ptr,old) }
+        return result
+    }
+    removeData(ptr,id,type)
+    return nil
+}
+
+private func codeFor(_ id: dataid, _ type: datatype) -> Int { Int(truncatingIfNeeded:(id << 8) | dataid(type)) }
+func dynamicEntries(_ p: ConstRaw?) -> [UnsafeMutablePointer<nodedata>] {
+    var result: [UnsafeMutablePointer<nodedata>] = [], next = p?.assumingMemoryBound(to:node.self).pointee.Data
+    while let item = next { result.append(item); next = item.pointee.Next }
+    return result
 }
 @_cdecl("Node_AddData")
-public func addData(_ ptr: Raw?, _ id: dataid, _ type: datatype, _ value: ConstRaw?) -> Raw? { setData(ptr, id, type, value) }
+public func addData(_ ptr: Raw?, _ id: dataid, _ type: datatype, _ value: ConstRaw?) -> Raw? {
+    guard let ptr, let value, let state = storage(ptr) else { return nil }
+    let n = nodeDataSize(ptr,id,type,value,META_PARAM_UNSET), overhead = MemoryLayout<nodedata>.stride
+    guard n > 0, n <= Int.max-overhead, let allocation = nodeAllocate(ptr,n + overhead) else { return nil }
+    let entry = allocation.assumingMemoryBound(to:nodedata.self), node = ptr.assumingMemoryBound(to:FoundationABI.node.self)
+    let data = allocation + overhead
+    memcpy(data,value,n)
+    entry.pointee.Code = codeFor(id,type)
+    entry.pointee.Next = node.pointee.Data
+    node.pointee.Data = entry
+    state.dynamicSizes[UInt(bitPattern:data)] = n
+    return data
+}
 @_cdecl("Node_GetData")
-public func getData(_ ptr: ConstRaw?, _ id: dataid, _ type: datatype) -> Raw? {
-    guard let field = storage(ptr)?.properties[id], field.type == type else { return nil }
-    return field.bytes
+public func getData(_ p: ConstRaw?, _ id: dataid, _ type: datatype) -> Raw? {
+    let entry = dynamicEntries(p).first { $0.pointee.Code == codeFor(id,type) }
+    return entry.map { Raw($0+1) }
 }
 @_cdecl("Node_GetDataStr")
-public func getString(_ ptr: ConstRaw?, _ id: dataid) -> UnsafePointer<CChar>? {
-    getData(ptr,id,datatype(TYPE_STRING)).map { UnsafePointer($0.assumingMemoryBound(to: CChar.self)) }
+public func getString(_ p: ConstRaw?, _ id: dataid) -> UnsafePointer<CChar>? {
+    getData(p,id,datatype(TYPE_STRING)).map { UnsafePointer($0.assumingMemoryBound(to:CChar.self)) } ?? emptyText()
+}
+private func unlinkData(_ p: Raw, _ d: UnsafeMutablePointer<nodedata>, _ previous: UnsafeMutablePointer<nodedata>?) {
+    if let previous { previous.pointee.Next = d.pointee.Next }
+    else { p.assumingMemoryBound(to:node.self).pointee.Data = d.pointee.Next }
+    let n = storage(p)?.dynamicSizes.removeValue(forKey:UInt(bitPattern:d+1)) ?? 0
+    nodeFree(p,Raw(d),MemoryLayout<nodedata>.stride+n)
+}
+private func removeEntry(_ p: Raw, _ d: UnsafeMutablePointer<nodedata>) {
+    var previous: UnsafeMutablePointer<nodedata>?
+    for entry in dynamicEntries(p) {
+        if entry == d { unlinkData(p,d,previous); return }
+        previous = entry
+    }
 }
 @_cdecl("Node_RemoveData")
-public func removeData(_ ptr: Raw?, _ id: dataid, _ type: datatype) {
-    if getData(ptr,id,type) != nil { _ = setData(ptr,id,type,nil) }
+public func removeData(_ p: Raw?, _ id: dataid, _ type: datatype) {
+    if let p, let d = dynamicEntries(p).first(where: { $0.pointee.Code == codeFor(id,type) }) { removeEntry(p,d) }
 }

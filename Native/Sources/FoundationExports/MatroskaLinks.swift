@@ -119,6 +119,7 @@ public func blockForTime(_ p: Raw?, _ time: Int64, _ track: Int16) -> Raw? {
 }
 @_cdecl("MATROSKA_LinkClusterBlocks")
 public func linkBlocks(_ p: Raw?, _ info: Raw?, _ tracks: Raw?, _ keep: bool_t, _ profile: Int32) {
+    _ = linkClusterRead(p,info,1)
     for item in clusterBlocks(p) {
         if linkReadTracks(item.block, tracks, 1, profile) == 0 { _ = linkReadInfo(item.block, info, 1) }
         else if keep == 0 { releaseNode(item.container) }

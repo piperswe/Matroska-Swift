@@ -20,4 +20,6 @@ done
 "$work/frames" "$root/Tests/Matroska2Tests/Fixtures/pcm.mka"
 "${compiler[@]}" "$root/Tests/Integration/native-text.c" -lMatroskaNative -o "$work/text"
 "$work/text"
-echo "All three upstream C drivers and all four downstream clients passed."
+"${compiler[@]}" "$root/Tests/Integration/native-nodes.c" -lMatroskaNative -o "$work/nodes"
+"$work/nodes"
+echo "All three upstream C drivers and all five downstream clients passed."

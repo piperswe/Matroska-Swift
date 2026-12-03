@@ -96,7 +96,7 @@ public func skipElement(_ p: Raw?, _ stream: Raw?, _ parser: UnsafePointer<ebml_
     return findElement(stream, parser, &upper, dummy)
 }
 
-private func load(_ p: Raw, from source: Input, scope: Int32, dummy: bool_t, crcDepth: Int, nesting: Int) throws {
+private func load(_ p: Raw, from source: Input, scope: Int32, dummy: bool_t, crcDepth: Int, nesting: Int, index: IndexedElement? = nil) throws {
     guard nesting < 64, let e = element(p), let start = UInt64(exactly: dataPosition(p)),
           let end = UInt64(exactly: e.pointee.EndPosition), start <= end, end <= source.length else { throw CoreError.invalidRange }
     guard scope != SCOPE_NO_DATA else { return }
@@ -106,16 +106,24 @@ private func load(_ p: Raw, from source: Input, scope: Int32, dummy: bool_t, crc
         eraseMaster(p)
         var pos = start
         var checksum: ElementHeader?
+        var indexedChildren = index?.children.makeIterator()
         while pos < end {
-            let h = try reader.header(at: pos, before: end)
+            let indexed = indexedChildren?.next()
+            if index != nil && indexed == nil { pos = end; break }
+            let h = try indexed?.header ?? reader.header(at: pos, before: end)
+            pos = h.position
             let ctx = childContext(context(p), h.id)
             if ctx == nil && finiteSize(p) == 0 { break }
             let next = h.size.map { h.dataPosition + $0 } ?? end
             if pos == start && crcDepth > 0 && h.id == 0xBF && h.size == 4 { checksum = h; pos = next; continue }
             if ctx == nil && dummy == 0 { pos = next; continue }
             guard let item = parsed(h, ctx, source.pointer, end, -1) else { throw CoreError.invalidData }
-            do { try load(item, from: source, scope: scope, dummy: dummy, crcDepth: max(0, crcDepth-1), nesting: nesting+1) }
-            catch { releaseNode(item); throw error }
+            do { try load(item, from: source, scope: scope, dummy: dummy, crcDepth: max(0, crcDepth-1), nesting: nesting + 1, index: indexed) }
+            catch {
+                releaseNode(item)
+                if index != nil { pos = indexed?.end ?? next; continue }
+                throw error
+            }
             guard appendChild(p, item) == 0 else { releaseNode(item); throw CoreError.invalidData }
             pos = h.size == nil ? UInt64(endPosition(item)) : next
         }
@@ -128,7 +136,7 @@ private func load(_ p: Raw, from source: Input, scope: Int32, dummy: bool_t, crc
     case .binary where blockPointer(p) != nil:
         var pos = start
         var cache = Data(), index = 0
-        let header = try BlockLayout(payloadSize: Int(end - start)) {
+        let header = try BlockLayout(payloadSize: Int(end - start), allowTruncatedFixedLace: true) {
             if index == cache.count {
                 cache = try source.exactly(at: pos, count: Int(min(1024, end - pos)))
                 index = 0
@@ -166,8 +174,18 @@ private func load(_ p: Raw, from source: Input, scope: Int32, dummy: bool_t, crc
 func readNative(_ p: Raw?, _ stream: UnsafeMutablePointer<stream>?, _ parser: UnsafePointer<ebml_parser_context>?,
                 _ dummy: bool_t, _ scope: Int32, _ crcDepth: Int) -> err_t {
     guard let p, let stream else { return -4 }
-    do { try load(p, from: Input(Raw(stream)), scope: scope, dummy: dummy, crcDepth: crcDepth, nesting: 0); return 0 }
-    catch { return -21 }
+    do {
+        let source = try Input(Raw(stream))
+        do { try load(p, from: source, scope: scope, dummy: dummy, crcDepth: crcDepth, nesting: 0) }
+        catch {
+            guard classID(p) == 0x1F43B675, let start = UInt64(exactly: position(p)) else { throw error }
+            let recovered = try MatroskaDocument(source, recovering: true)
+            let clusters = recovered.roots.lazy.flatMap { $0.id == 0x18538067 ? $0.children : [$0] }
+            guard let cluster = clusters.first(where: { $0.id == 0x1F43B675 && $0.header.position == start }) else { throw error }
+            try load(p, from: source, scope: scope, dummy: dummy, crcDepth: crcDepth, nesting: 0, index: cluster)
+        }
+        return 0
+    } catch { return -21 }
 }
 
 private func headBytes(_ p: Raw) throws -> Data {

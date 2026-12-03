@@ -35,16 +35,19 @@ jobs:
         shell: bash
         run: |
           cmake -S "$RUNNER_TEMP/foundation" -B "$RUNNER_TEMP/reference-build" -DCMAKE_BUILD_TYPE=Release
-          cmake --build "$RUNNER_TEMP/reference-build" --parallel 3 --target matroska2 ebml2 corec_parser corec_node corec_array corec_str corec_charconvert corec_date corec_file
+          cmake --build "$RUNNER_TEMP/reference-build" --parallel 3 --target mkvalidator matroska2 ebml2 corec_parser corec_node corec_array corec_str corec_charconvert corec_date corec_file
           bin=$(swift build -c release --package-path Native --show-bin-path)
           case "$RUNNER_OS" in
             Linux) library="$bin/libMatroskaNative.so" ;;
             macOS) library="$bin/libMatroskaNative.dylib" ;;
           esac
-          python3 Tests/Integration/native-exports.py "$library" "$RUNNER_TEMP/reference-build"
+          python3 Tests/Integration/native-exports.py "$library" "$RUNNER_TEMP/reference-build" --strict
+          Tests/Integration/native-reference.sh "$bin" "$RUNNER_TEMP/reference-build" "$RUNNER_TEMP/native-tools"
       - name: Compare validator diagnostics for the eight public playback files
         if: runner.os == 'Linux'
-        run: Tests/Integration/playback.sh "$(swift build -c release --show-bin-path)" "$RUNNER_TEMP/playback" --fetch
+        run: |
+          Tests/Integration/playback.sh "$(swift build -c release --show-bin-path)" "$RUNNER_TEMP/playback" --fetch
+          Tests/Integration/playback.sh "$RUNNER_TEMP/native-tools" "$RUNNER_TEMP/playback"
       - name: Run the six original Xiph cleaner regressions
         if: runner.os == 'Linux'
         run: Tests/Integration/historical.sh "$(swift build -c release --show-bin-path)" "$RUNNER_TEMP/corpus" --fetch

@@ -7,7 +7,18 @@ private func writePath(_ text: String, _ out: UnsafeMutablePointer<CChar>?, _ n:
     if let out, n > 0 { text.withCString { _ = copyString(out,n,$0) } }
 }
 @_cdecl("CoreC_FileInit")
-public func fileInit(_ module: Raw?) { /* Built-in stream classes are available at context initialization. */ }
+public func fileInit(_ module: Raw?) {
+    guard let registry = registry(module) else { return }
+    let streams = [(MS_STDIN,FileHandle.standardInput),(MS_STDOUT,FileHandle.standardOutput),(MS_STDERR,FileHandle.standardError)]
+    for (id,handle) in streams {
+        let kind = UInt32(id)
+        if registry.singletons[kind] == nil, let p = nodeCreate(module,kind) {
+            storage(p)?.streamState?.handle = handle
+            registry.singletons[kind] = p
+            registry.find(kind)?.ptr.pointee.Flags |= UInt8(CFLAG_SINGLETON)
+        }
+    }
+}
 @_cdecl("PathIsFolder")
 public func pathIsFolder(_ input: UnsafePointer<CChar>?) -> bool_t {
     guard let input else { return 0 }

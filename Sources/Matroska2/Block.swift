@@ -11,7 +11,9 @@ public struct BlockLayout: Equatable, Sendable {
     public let headerSize: Int
     public let frameSizes: [Int]
 
-    public init(payloadSize: Int, nextByte: () throws -> UInt8) throws {
+    /// The foundation C reader discards a trailing remainder on malformed fixed laces.
+    /// Swift callers validate these laces by default.
+    public init(payloadSize: Int, allowTruncatedFixedLace: Bool = false, nextByte: () throws -> UInt8) throws {
         var cursor = 0
         func byte() throws -> Int {
             guard cursor < payloadSize else { throw WireError("Truncated block header") }
@@ -37,7 +39,7 @@ public struct BlockLayout: Equatable, Sendable {
             let size: Int
             switch lacing {
             case .fixed:
-                guard (payloadSize - cursor).isMultiple(of: count) else { throw WireError("Uneven fixed lace") }
+                guard allowTruncatedFixedLace || (payloadSize - cursor).isMultiple(of: count) else { throw WireError("Uneven fixed lace") }
                 size = (payloadSize - cursor) / count
             case .xiph:
                 var length = 0
@@ -62,7 +64,7 @@ public struct BlockLayout: Equatable, Sendable {
             sizes.append(size)
             total += size
         }
-        sizes.append(payloadSize - cursor - total)
+        sizes.append(lacing == .fixed ? (payloadSize - cursor) / count : payloadSize - cursor - total)
         frameSizes = sizes
         headerSize = cursor
     }

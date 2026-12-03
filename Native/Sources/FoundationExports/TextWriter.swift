@@ -130,3 +130,38 @@ public func attributeSized(_ p: UnsafeMutablePointer<textwriter>?, _ name: Unsaf
 public func attribute(_ p: UnsafeMutablePointer<textwriter>?, _ name: UnsafePointer<CChar>?, _ bytes: ConstRaw?, _ flags: dataflags) {
     attributeSized(p,name,bytes,0,flags)
 }
+
+@_cdecl("TextSerializeNode")
+public func serializeNode(_ writer: UnsafeMutablePointer<textwriter>?, _ p: Raw?, _ mask: dataflags, _ filter: dataflags) {
+    guard let p, let vmt = p.assumingMemoryBound(to:node.self).pointee.VMT?.assumingMemoryBound(to:node_vmt.self) else { return }
+    for d in allDefinitions(p) where d.Flags & mask == filter {
+        let count = maximumSize(p,d.Id,d.Flags,META_PARAM_GET)
+        guard count > 0, let data = calloc(1,count) else { continue }
+        defer { free(data) }
+        guard vmt.pointee.Get(p,d.Id,data,count) == 0 else { continue }
+        var name = [CChar](repeating:0,count:64)
+        paramName(p,d.Id,&name,name.count)
+        attributeSized(writer,&name,data,count,d.Flags)
+        if d.Flags & dataflags(TYPE_MASK) == TYPE_ARRAY { arrayClear(data.assumingMemoryBound(to:array.self)) }
+    }
+}
+@_cdecl("NodeDump")
+public func dumpContext(_ ctx: UnsafeMutablePointer<nodecontext>?, _ writer: UnsafeMutablePointer<textwriter>?) {
+    guard let ctx, let registry = registry(ctx) else { return }
+    func dump(_ node: Raw, _ text: UnsafeMutablePointer<textwriter>?) {
+        guard classFlags(node) & CFLAG_LOCAL == 0 else { return }
+        var name = [CChar](repeating:0,count:8)
+        _ = fourCCString(&name,name.count,ms_class(node))
+        name.withUnsafeBufferPointer { buffer in
+            var level = textwriter(), address = node
+            beginText(&level,text,buffer.baseAddress)
+            "Addr".withCString { attribute(&level,$0,&address,dataflags(TYPE_PTR)) }
+            serializeNode(&level,node,dataflags(TFLAG_NODUMP),0)
+            if isPart(node,UInt32(MS_TREE)) != 0 {
+                for child in nativeChildren(node) { dump(child,&level) }
+            }
+            endText(&level)
+        }
+    }
+    for (_,node) in registry.singletons.sorted(by: { $0.key < $1.key }) { dump(node,writer) }
+}
