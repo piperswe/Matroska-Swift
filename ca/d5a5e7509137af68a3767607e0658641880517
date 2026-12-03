@@ -1,0 +1,23 @@
+Sources/ToolSupport/Clean.swift
+  s_24e7b9264e42f0::t_2ae4ce1648d194 7,22-24,43-72,74,78,99,110-122,131-133,147-149,152,156-163,166-184,204,227-229,279,284-288,290,312-313,358,363,366,369
+Sources/ToolSupport/Remux.swift
+  s_24e7b9264e42f0::t_d14f6b7d7f3870 143-168
+Tests/Matroska2Tests/TrackRewriteTests.swift
+  s_24e7b9264e42f0::t_1dcb666b448e8c 1-52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cad5a5e7509137af68a3767607e0658641880517",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
