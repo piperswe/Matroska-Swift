@@ -50,8 +50,8 @@ public func contextInit(_ ptr: Raw?, _ custom: ConstRaw?, _ heap: ConstRaw?, _ c
     memset(ptr, 0, MemoryLayout<nodecontext>.size)
     let ctx = ptr.assumingMemoryBound(to: nodecontext.self)
     initialize(ptr, context: ctx, kind: ms_context_class())
-    ctx.pointee.NodeHeap = heap?.assumingMemoryBound(to: cc_memheap.self)
-    ctx.pointee.NodeConstHeap = constHeap?.assumingMemoryBound(to: cc_memheap.self)
+    ctx.pointee.NodeHeap = heap?.assumingMemoryBound(to: cc_memheap.self) ?? MemHeap_GetDefault()
+    ctx.pointee.NodeConstHeap = constHeap?.assumingMemoryBound(to: cc_memheap.self) ?? ctx.pointee.NodeHeap
 }
 @_cdecl("NodeContext_Done")
 public func contextDone(_ ptr: Raw?) {
@@ -62,9 +62,14 @@ public func parserInit(_ ptr: Raw?, _ custom: ConstRaw?, _ heap: ConstRaw?, _ co
     guard let ptr else { return }
     memset(ptr, 0, MemoryLayout<parsercontext>.size)
     contextInit(ptr, custom, heap, constHeap)
+    let ctx = ptr.assumingMemoryBound(to: parsercontext.self)
+    tableInit(&ctx.pointee.StrTab,ctx.pointee.Base.NodeConstHeap,5120)
 }
 @_cdecl("ParserContext_Done")
-public func parserDone(_ ptr: Raw?) { contextDone(ptr) }
+public func parserDone(_ ptr: Raw?) {
+    if let ctx = ptr?.assumingMemoryBound(to: parsercontext.self) { tableDone(&ctx.pointee.StrTab) }
+    contextDone(ptr)
+}
 
 @_cdecl("NodeCreate")
 public func nodeCreate(_ any: ConstRaw?, _ kind: UInt32) -> Raw? {

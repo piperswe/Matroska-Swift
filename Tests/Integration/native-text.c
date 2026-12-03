@@ -3,6 +3,10 @@
 #include <corec/str/str.h>
 #include <corec/helpers/file/file.h>
 #include <corec/helpers/charconvert/charconvert.h>
+#include <corec/helpers/parser/parser.h>
+#include <corec/helpers/parser/strtypes.h>
+#include <corec/helpers/parser/strtab.h>
+#include <corec/helpers/file/streams.h>
 
 int main(void) {
     char text[120], name[40], ext[16], dir[32];
@@ -40,5 +44,41 @@ int main(void) {
     assert(!strcmp(text,"file:///music/movie.mkv"));
     assert(UpperPath(text,name,sizeof(name)) && !strcmp(text,"file:///music") && !strcmp(name,"movie.mkv"));
     assert(CheckExts("http://host/file.MKV?x","mp4:v;mkv:m;avi:a") == 'm');
+    const char *expr = "  ( -007,0x10,#ff8877,@'mkv',3.125)";
+    intptr_t i = 0;
+    int64_t number = 0;
+    cc_fraction frac;
+    assert(ExprIsSymbol(&expr, '('));
+    ExprSkipSpace(&expr);
+    assert(ExprIsInt64Ex(&expr,3,&number) && number == -7 && ExprParamNext(&expr));
+    assert(ExprIsHex(&expr,&i) && i == 16 && ExprParamNext(&expr));
+    assert(ExprIsRGB(&expr,&i) && ExprParamNext(&expr));
+    RGBToString(text,sizeof(text),(rgbval_t)i);
+    assert(!strcmp(text,"#FF8877"));
+    assert(ExprIsFourCC(&expr,&i) && i == FOURCC('m','k','v','_') && ExprParamNext(&expr));
+    assert(ExprIsFrac(&expr,&frac) && frac.Num == 3125 && frac.Den == 1000);
+    ExprParamEnd(&expr);
+    assert(!*expr);
+    const uint8_t raw[] = {0,255,20,56};
+    uint8_t back[4] = {0};
+    assert(BufferToBase64(text,sizeof(text),raw,4));
+    expr = text;
+    assert(ExprIsBase64(&expr,back,4) == 4 && !memcmp(raw,back,4) && !*expr);
+    parsercontext ctx;
+    ParserContext_Init(&ctx,NULL,NULL,NULL);
+    assert(StrTab_Size(&ctx.StrTab) == 0 && !*StrTab_Find(&ctx.StrTab, 1, 2));
+    stream *mem = (stream *)NodeCreate(&ctx,MEMSTREAM_CLASS);
+    char xml[512] = {0};
+    assert(Node_Set(mem,MEMSTREAM_DATA,xml,sizeof(xml)) == 0);
+    textwriter root = {0}, child = {0};
+    root.Stream = mem;
+    TextElementXML(&ctx,&root,"tracks");
+    TextElementBegin(&child,&root,"track");
+    TextAttrib(&child,"name","a&b",TYPE_STRING);
+    TextElementEndData(&child,"PCM");
+    TextElementEnd(&root);
+    assert(!strcmp(xml,"<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<tracks>\n  <track name=\"a&amp;b\">PCM</track>\n</tracks>\n"));
+    StreamClose(mem);
+    ParserContext_Done(&ctx);
     return 0;
 }

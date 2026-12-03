@@ -180,3 +180,32 @@ static const cc_memheap default_heap = {
 const cc_memheap *MemHeap_GetDefault(void) { return &default_heap; }
 
 int ms_element_compare(void *a, void *b) { return EBML_ElementCmp(a, b); }
+
+/* C callers pass printf argument lists using their platform's variadic ABI. */
+static err_t write_formatted(textwriter *writer, stream *output, const char *fmt, va_list args) {
+    va_list copy;
+    va_copy(copy, args);
+    int n = vsnprintf(NULL, 0, fmt, copy);
+    va_end(copy);
+    if (n < 0) return ERR_INVALID_DATA;
+    char *text = malloc((size_t)n + 1);
+    if (!text) return ERR_OUT_OF_MEMORY;
+    vsnprintf(text, (size_t)n + 1, fmt, args);
+    err_t result = writer ? TextWrite(writer, text) : Stream_Write(output, text, (size_t)n, NULL);
+    free(text);
+    return result;
+}
+err_t TextPrintf(textwriter *writer, const char *fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    err_t err = write_formatted(writer, NULL, fmt, args);
+    va_end(args);
+    return err;
+}
+err_t Stream_Printf(stream *s, const char *fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    err_t err = write_formatted(NULL, s, fmt, args);
+    va_end(args);
+    return err;
+}
