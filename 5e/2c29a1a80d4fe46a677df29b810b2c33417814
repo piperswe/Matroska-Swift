@@ -1,0 +1,24 @@
+Tests/Matroska2Tests/MatroskaTests.swift
+  s_24e7b9264e42f0::t_f734b2e77d9102 122-149
+  s_24e7b9264e42f0::t_06c63f6a649852 171-175
+Sources/ToolSupport/Commands.swift
+  s_24e7b9264e42f0::t_11475f8fcbc97a 10-15,17-18,70-72,74
+Sources/ToolSupport/Parts.swift
+  s_24e7b9264e42f0::t_b17ec3d194ca1c 1-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5e2c29a1a80d4fe46a677df29b810b2c33417814",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
