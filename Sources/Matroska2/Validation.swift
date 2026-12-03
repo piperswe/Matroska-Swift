@@ -95,6 +95,7 @@ extension MatroskaDocument {
                     if try unsigned(entry[0x83]) == 1 && entry[0xE0] == nil { try report(0xE0, "Video track is missing a Video element") }
                     if try unsigned(entry[0x83]) == 2 && entry[0xE1] == nil { try report(0x309, "Audio track has no audio settings") }
                 }
+                try validateSeekHeads(in: segment, report: report)
                 if !options.live && segment[0x114D9B74] == nil { try report(0x801, "The segment has no SeekHead section", .warning) }
                 struct CueTarget: Hashable {
                     let track, time: UInt64
@@ -156,14 +157,22 @@ extension MatroskaDocument {
                 for (position, number) in unknownBlocks {
                     try report(0xB2, "Block at \(position) is using an unknown track #\(number)")
                 }
-                let tick = try unsigned(segment[0x1549A966]?[0x2AD7B1], default: 1_000_000)!
-                let destinations = Dictionary(uniqueKeysWithValues: segment.children.map { ($0.header.position - segment.header.dataPosition, $0.id) })
-                for entry in segment.children.filter({ $0.id == 0x114D9B74 }).flatMap(\.children) where entry.id == 0x4DBB {
-                    if let position = try unsigned(entry[0x53AC]), let target = entry[0x53AB] {
-                        let id = try reader.payload(of: target.header, limit: 4).reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
-                        if destinations[position] != id { try report(0x80, "Seek at \(entry.header.position) points to the wrong element") }
+                for (index, cluster) in clusters.enumerated() {
+                    if let entry = cluster[0xAB], let size = try unsigned(entry) {
+                        if index == 0 {
+                            try report(0xA0, "The PrevSize \(size) was set on the first Cluster at \(entry.header.position)")
+                        } else {
+                            let distance = cluster.header.position - clusters[index - 1].header.position
+                            if distance != size { try report(0xA1, "The Cluster PrevSize \(size) at \(entry.header.position) should be \(distance)") }
+                        }
+                    }
+                    if let entry = cluster[0xA7], let position = try unsigned(entry) {
+                        let expected = cluster.header.position - segment.header.dataPosition
+                        if position != expected { try report(0xA2, "The Cluster position \(position) at \(entry.header.position) should be \(expected)") }
                     }
                 }
+                let tick = try unsigned(segment[0x1549A966]?[0x2AD7B1], default: 1_000_000)!
+                let destinations = Dictionary(uniqueKeysWithValues: segment.children.map { ($0.header.position - segment.header.dataPosition, $0.id) })
                 for cue in segment[0x1C53BB6B]?.children ?? [] {
                     for position in cue.children where position.id == 0xB7 {
                         if let time = try unsigned(cue[0xB3]), let track = try unsigned(position[0xF7]),

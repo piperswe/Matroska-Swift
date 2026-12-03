@@ -11,6 +11,24 @@ public struct BlockLayout: Equatable, Sendable {
     public let headerSize: Int
     public let frameSizes: [Int]
 
+    /// Reads a block header in bounded chunks, leaving its frame payloads in the source.
+    public init(reading source: any ByteSource, in range: Range<UInt64>, allowTruncatedFixedLace: Bool = false) throws {
+        guard range.upperBound <= source.length, let size = Int(exactly: range.upperBound - range.lowerBound) else {
+            throw CoreError.invalidRange
+        }
+        var cursor = range.lowerBound
+        var buffer = Data()
+        var index = 0
+        try self.init(payloadSize: size, allowTruncatedFixedLace: allowTruncatedFixedLace) {
+            if index == buffer.count {
+                buffer = try source.exactly(at: cursor, count: Int(min(1024, range.upperBound - cursor)))
+                index = 0
+            }
+            defer { cursor += 1; index += 1 }
+            return buffer[buffer.startIndex + index]
+        }
+    }
+
     /// The foundation C reader discards a trailing remainder on malformed fixed laces.
     /// Swift callers validate these laces by default.
     public init(payloadSize: Int, allowTruncatedFixedLace: Bool = false, nextByte: () throws -> UInt8) throws {

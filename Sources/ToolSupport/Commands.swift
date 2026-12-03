@@ -43,13 +43,23 @@ public enum MatroskaCommand {
                     let doc = try MatroskaDocument(file, recovering: true)
                     let issues = try doc.validate(options)
                     for issue in issues { stderr("\r" + issue.description + "\r\n") }
-                    if args.contains("--details") {
-                        for segment in doc.roots where segment.id == 0x18538067 {
-                            for track in try doc.tracks(in: segment) { stderr("Track #\(track.number): \(track.codec)\r\n") }
+                    if options.quick, let issue = issues.first { return -Int32(issue.code) }
+                    let status = issues.reduce(Int32(0)) { $1.severity == .error ? $0 | -Int32($1.code) : $0 }
+                    if !args.contains("--quiet") {
+                        let segment = doc.roots.first { $0.id == 0x18538067 }
+                        if status == 0 {
+                            stderr("\rmkvalidator 0.6.0: the file appears to be valid\r\n")
+                            if args.contains("--details"), let segment {
+                                try printTrackRates(document: doc, segment: segment, emit: stderr)
+                            }
+                        }
+                        stderr("\r\tfile \"\(path)\"\r\n")
+                        if let info = segment?[0x1549A966] {
+                            let names = try [doc.text(info[0x4D80]), doc.text(info[0x5741])].compactMap { $0 }.filter { !$0.isEmpty }
+                            stderr("\r\tcreated with \(names.isEmpty ? "<unknown>" : names.joined(separator: " / "))\r\n")
                         }
                     }
-                    if !args.contains("--quiet") && issues.allSatisfy({ $0.severity != .error }) { stderr("The file appears to be valid.\r\n") }
-                    return issues.reduce(0) { $1.severity == .error ? $0 | -Int32($1.code) : $0 }
+                    return status
                 }
                 let doc = try MatroskaDocument(file, recovering: true)
                 var pairs: [(IndexedElement, IndexedElement)] = []
@@ -59,7 +69,7 @@ public enum MatroskaCommand {
                     else if item.id == 0x18538067, let header = head { pairs.append((header, item)); head = nil }
                 }
                 if pairs.isEmpty { stderr("\rERR003: No segment found in \(path)\r\n"); return -3 }
-                if pairs.count == 1 { stderr("\rWRN003: Only one segment found in \(path), do nothing\r\n"); return 0 }
+                if pairs.count == 1 { stderr("\rWRN003: Only one segment found in \(path), do nothing\r\n"); return -3 }
                 for (index, pair) in pairs.enumerated() {
                     let ext = url.pathExtension, base = url.deletingPathExtension().lastPathComponent
                     let name = ext.isEmpty ? "\(index).\(base)" : "\(base).\(index).\(ext)"

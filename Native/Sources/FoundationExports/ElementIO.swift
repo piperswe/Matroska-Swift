@@ -134,16 +134,7 @@ private func load(_ p: Raw, from source: Input, scope: Int32, dummy: bool_t, crc
             p.assumingMemoryBound(to: ebml_master.self).pointee.CheckSumStatus = match ? 2 : 1
         }
     case .binary where blockPointer(p) != nil:
-        var pos = start
-        var cache = Data(), index = 0
-        let header = try BlockLayout(payloadSize: Int(end - start), allowTruncatedFixedLace: true) {
-            if index == cache.count {
-                cache = try source.exactly(at: pos, count: Int(min(1024, end - pos)))
-                index = 0
-            }
-            defer { index += 1; pos += 1 }
-            return cache[index]
-        }
+        let header = try BlockLayout(reading: source, in: start..<end, allowTruncatedFixedLace: true)
         try installBlockHeader(p, header, filepos_t(start))
         if scope == SCOPE_ALL_DATA {
             guard readFrames(p, source.pointer, -1) == 0 else { throw CoreError.invalidData }

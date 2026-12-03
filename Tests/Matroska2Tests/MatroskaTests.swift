@@ -77,6 +77,25 @@ final class MatroskaTests: XCTestCase {
         XCTAssertTrue(try doc.validate().filter { $0.severity == .error }.isEmpty)
     }
 
+    func testValidatorChecksSeekDestinationsAndClusterSizes() throws {
+        let source = try Data(contentsOf: fixture)
+        let original = try MatroskaDocument(MemorySource(source))
+        let segment = try XCTUnwrap(original.roots.last)
+        let seek = try EBMLWriter.element(0x4DBB, EBMLWriter.value(0x53AB, .binary(Data([0x15, 0x49, 0xA9, 0x66]))) +
+            EBMLWriter.value(0x53AC, .unsigned(1)))
+        let index = try EBMLWriter.element(0x114D9B74, seek)
+        let badCluster = try EBMLWriter.element(0x1F43B675, EBMLWriter.value(0xE7, .unsigned(100)) +
+            EBMLWriter.value(0xA7, .unsigned(1)) + EBMLWriter.value(0xAB, .unsigned(1)))
+        let content = try original.reader.payload(of: segment.header) + index + badCluster
+        let document = try MatroskaDocument(MemorySource(source.prefix(Int(segment.header.position)) +
+            EBMLWriter.element(segment.id, content)))
+        let issues = try document.validate()
+        XCTAssertTrue(issues.contains { $0.code == 0x63 && $0.message.contains("SegmentInfo at wrong position") })
+        XCTAssertTrue(issues.contains { $0.code == 0x861 && $0.message.contains("TrackInfo") })
+        XCTAssertTrue(issues.contains { $0.code == 0xA1 })
+        XCTAssertTrue(issues.contains { $0.code == 0xA2 })
+    }
+
     func testCLI() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -88,6 +107,13 @@ final class MatroskaTests: XCTestCase {
         }
         XCTAssertEqual(run("mkvtree", ["--pos",fixture.path]), 0)
         XCTAssertTrue(out.contains("TrackNumber: 1 at "))
+        XCTAssertEqual(run("mkvalidator", ["--details", fixture.path]), 0)
+        XCTAssertTrue(err.contains("Track #1      A_PCM/INT/LIT 170666 bits/s"))
+        XCTAssertTrue(err.contains("created with fixture / writer"))
+        XCTAssertEqual(run("mkvalidator", ["--quiet", "--details", fixture.path]), 0)
+        XCTAssertFalse(err.contains("bits/s"))
+        XCTAssertEqual(run("mkvalidator", ["--quiet", "--quick", fixture.path]), -0x801)
+        XCTAssertEqual(run("mkparts", ["--quiet", fixture.path]), -3)
         let original = try Data(contentsOf: fixture)
         let combined = directory.appendingPathComponent("both.mkv")
         try (original + original).write(to: combined)
