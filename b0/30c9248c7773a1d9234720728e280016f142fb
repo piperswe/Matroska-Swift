@@ -1,0 +1,44 @@
+Native/Sources/FoundationExports/Expressions.swift
+  s_24e7b9264e42f0::t_bca35ea3d93ee4 1-56,67-101,104-237
+  s_24e7b9264e42f0::t_396eebae64a936 57-66,102-103
+Native/Sources/FoundationABI/Bridge.c
+  s_24e7b9264e42f0::t_febd61fefff234 183-211
+Native/Sources/FoundationABI/include/Bridge.h
+  s_24e7b9264e42f0::t_278d87c272f536 22
+Native/Sources/FoundationExports/Nodes.swift
+  s_24e7b9264e42f0::t_8b81028443409c 53-54,65-66,69-72
+Native/Sources/FoundationExports/ParserValues.swift
+  s_24e7b9264e42f0::t_88437839a1d4cc 1-134
+Native/Sources/FoundationExports/TextWriter.swift
+  s_24e7b9264e42f0::t_8a32fd26b24b63 1-132
+Sources/CoreCParser/ExpressionReader.swift
+  s_24e7b9264e42f0::t_99970cd0f6c183 1-36
+Tests/Integration/native-text.c
+  s_24e7b9264e42f0::t_07ed6f0eb0003d 6-9,47-82
+README.md
+  s_882baa564187d8::t_ef32467871cede 46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b030c9248c7773a1d9234720728e280016f142fb",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    },
+    "s_882baa564187d8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a14-f1d5-7c03-bfd6-9f6abbf60a9b",
+        "model": "unknown"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
