@@ -15,6 +15,11 @@ public struct ValidationOptions: Sendable {
     public init() {}
 }
 extension MatroskaDocument {
+    private static let singleSections: [UInt32: (Int, String)] = [
+        0x1549A966: (0x110, "SegmentInfo"), 0x1654AE6B: (0x120, "TrackInfo"),
+        0x1C53BB6B: (0x130, "Cues"), 0x1043A770: (0x140, "Chapters"),
+        0x1254C367: (0x150, "Tags"), 0x1941A469: (0x160, "Attachments")
+    ]
     public func validate(_ options: ValidationOptions = .init()) throws -> [Diagnostic] {
         var issues: [Diagnostic] = []
         enum Stop: Error { case first }
@@ -30,10 +35,28 @@ extension MatroskaDocument {
             }
             let type = try text(header[0x4282]) ?? "matroska"
             let version = try unsigned(header[0x4287], default: 1)!
-            if try unsigned(header[0x42F7], default: 1) != 1 { try report(5, "Unsupported EBML read version") }
-            if try unsigned(header[0x42F2], default: 4) != 4 { try report(6, "Unsupported EBML maximum ID length") }
-            if try unsigned(header[0x42F3], default: 8)! > 8 { try report(7, "Unsupported EBML maximum size length") }
-            if !["matroska", "webm"].contains(type) { try report(8, "The EBML doctype is not supported: \(type)") }
+            if let checksum = header[0xBF], try !reader.checksum(of: header.header, endingAt: header.end, excluding: checksum.header) {
+                try report(12, "The EBML header is damaged (invalid CheckSum)")
+                return issues
+            }
+            for (id, limit, code, label): (UInt32, UInt64, Int, String) in [
+                (0x42F7, 1, 5, "read version"), (0x42F2, 4, 6, "max ID length"), (0x42F3, 8, 7, "max size length")
+            ] {
+                if let value = try unsigned(header[id]), value > limit {
+                    try report(code, "The EBML \(label) is not supported: \(value)")
+                }
+            }
+            if !["matroska", "webm"].contains(type) {
+                try report(8, "The EBML doctype is not supported: \(type)")
+                return issues
+            }
+            let readVersion = try unsigned(header[0x4285], default: 1)!
+            if readVersion > version {
+                try report(9, "The DocType version \(version) is higher than the read Doctype version \(readVersion)")
+            }
+            if type == "matroska", !options.divX, !(1...5).contains(version) {
+                try report(10, "Unknown Matroska profile \(version)/\(readVersion)")
+            }
             let profile = options.divX ? "matroska+DivX" : (type == "webm" ? type : "matroska v\(version)")
             var voidBytes: UInt64 = 0
             let schema = reader.schema
@@ -49,6 +72,27 @@ extension MatroskaDocument {
                     var counts: [UInt32: Int] = [:]
                     for child in node.children {
                         counts[child.id, default: 0] += 1
+                        if node.id == 0x18538067 {
+                            let pos = child.header.position
+                            if options.live {
+                                switch child.id {
+                                case 0x114D9B74: try report(0x170, "The live stream has a SeekHead at \(pos)", .warning); continue
+                                case 0x1C53BB6B: try report(0x171, "The live stream has Cues at \(pos)", .warning); continue
+                                case 0x1043A770: try report(0x172, "The live stream has Chapters at \(pos)"); continue
+                                case 0x1941A469: try report(0x173, "The live stream has a Attachments at \(pos)"); continue
+                                default: break
+                                }
+                            }
+                            if let count = counts[child.id], count > 1 {
+                                if child.id == 0x114D9B74 {
+                                    if count == 2 { try report(0x103, "Unnecessary secondary SeekHead was found at \(pos)", .warning) }
+                                    else { try report(0x101, "Extra SeekHead found at \(pos) (size \(child.header.size ?? 0))", .warning) }
+                                } else if let (code, name) = Self.singleSections[child.id] {
+                                    try report(code, "Extra \(name) found at \(pos) (size \(child.header.size ?? 0))", code >= 0x150 ? .error : .warning)
+                                    continue
+                                }
+                            }
+                        }
                         if let rule = schema.elements[child.id], rule.parent == node.id {
                             let allowed = version >= rule.minimumVersion && (rule.maximumVersion.map { version <= $0 } ?? true)
                                 && (type != "webm" || rule.webM)
@@ -56,9 +100,9 @@ extension MatroskaDocument {
                                 try report(0x201, "Invalid '\(rule.name)' for profile '\(profile)' in \(definition.name) at \(node.header.position)")
                             }
                         }
-                        if child.id == 0xBF {
+                        if child.id == 0xBF && node.id != Schema.header {
                             if try !reader.checksum(of: node.header, endingAt: node.end, excluding: child.header) {
-                                try report(12, "\(definition.name) has an invalid CheckSum")
+                                try report(0x203, "Invalid checksum for element '\(definition.name)' at \(node.header.position)")
                             }
                         }
                         try inspect(child, parent: node)
@@ -70,7 +114,14 @@ extension MatroskaDocument {
                         if active, n < child.minimumCount, child.defaultValue == nil {
                             try report(0x200, "Missing element '\(child.name)' in \(definition.name) at \(node.header.position)")
                         }
-                        if let max = child.maximumCount, n > max { try report(0x202, "Too many \(child.name) elements") }
+                        if node.id != 0x18538067, let max = child.maximumCount, n > max {
+                            for extra in node.children.filter({ $0.id == child.id }).dropFirst(max) {
+                                try report(0x202, "Unique element '\(child.name)' in \(definition.name) at \(node.header.position) found more than once at \(extra.header.position)")
+                            }
+                        }
+                    }
+                    if options.live, node.id == 0x1549A966, let duration = node[0x4489] {
+                        try report(0x112, "The live Segment has a duration set at \(duration.header.position)", .warning)
                     }
                 } else if let expected = definition.fixedSize, node.header.size != UInt64(expected) {
                     try report(0x20, "Incorrect size for \(definition.name)")
@@ -96,13 +147,18 @@ extension MatroskaDocument {
                         if try unsigned(entry[0x9C], default: 1) == 0 { unlaced.insert(n) }
                     }
                 }
-                try validateSeekHeads(in: segment, report: report)
+                if segment[0x1549A966] == nil {
+                    try report(0x40, "The segment is missing a SegmentInfo")
+                    continue
+                }
+                if !options.live { try validateSeekHeads(in: segment, report: report) }
                 if !options.live && segment[0x114D9B74] == nil { try report(0x801, "The segment has no SeekHead section", .warning) }
                 struct CueTarget: Hashable {
                     let track, time: UInt64
                 }
                 var pending = Set<CueTarget>()
-                for point in segment[0x1C53BB6B]?.children ?? [] where point.id == 0xBB {
+                let cueTable = options.live ? nil : segment[0x1C53BB6B]
+                for point in cueTable?.children ?? [] where point.id == 0xBB {
                     if let time = try unsigned(point[0xB3]) {
                         for position in point.children where position.id == 0xB7 {
                             if let track = try unsigned(position[0xF7]) { pending.insert(CueTarget(track: track, time: time)) }
@@ -174,7 +230,7 @@ extension MatroskaDocument {
                 }
                 let tick = try unsigned(segment[0x1549A966]?[0x2AD7B1], default: 1_000_000)!
                 let destinations = Dictionary(uniqueKeysWithValues: segment.children.map { ($0.header.position - segment.header.dataPosition, $0.id) })
-                for cue in segment[0x1C53BB6B]?.children ?? [] {
+                for cue in cueTable?.children ?? [] {
                     for position in cue.children where position.id == 0xB7 {
                         if let time = try unsigned(cue[0xB3]), let track = try unsigned(position[0xF7]),
                            !clusters.isEmpty && pending.contains(CueTarget(track: track, time: time)) {
