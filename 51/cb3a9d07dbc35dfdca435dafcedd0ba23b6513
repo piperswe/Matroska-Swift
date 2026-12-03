@@ -1,0 +1,83 @@
+Sources/spectool/Schema.swift
+  s_12410b6dd5ea86::t_9892affecb25c2 38-42
+  s_12410b6dd5ea86::t_3dff3f53bc1042 1-37,43-59
+Tests/Matroska2Tests/FileOutputTests.swift
+  s_12410b6dd5ea86::t_3c6ce6d8735ea3 1-27
+Tests/Integration/schema.sh
+  s_12410b6dd5ea86::t_25a7ca0df88f1f 22-34
+Sources/spectool/main.swift
+  s_12410b6dd5ea86::t_3dff3f53bc1042 9-10,12-13,17-20
+  s_12410b6dd5ea86::t_f83956c276c397 14-16
+Sources/ToolSupport/Tree.swift
+  s_12410b6dd5ea86::t_9718d03f0950ad 32,39-40
+Tests/Integration/strict-memory.sh
+  s_12410b6dd5ea86::t_f83956c276c397 16
+  s_12410b6dd5ea86::t_3c6ce6d8735ea3 1-3,5-14,17-23,28-29
+  s_12410b6dd5ea86::t_9892affecb25c2 15
+  s_12410b6dd5ea86::t_1aecf6b0b7c47d 4,24-27,30-35
+Sources/Matroska2/Zlib.swift
+  s_12410b6dd5ea86::t_5349c9e2e4d26b 1-127
+Sources/spectool/CSemantics.swift
+  s_12410b6dd5ea86::t_3dff3f53bc1042 1-164
+Sources/spectool/CEnums.swift
+  s_12410b6dd5ea86::t_3dff3f53bc1042 1-139
+.github/workflows/ci.yml
+  s_12410b6dd5ea86::t_25a7ca0df88f1f 40
+  s_12410b6dd5ea86::t_3c6ce6d8735ea3 21,61-73
+Package.swift
+  s_12410b6dd5ea86::t_9718d03f0950ad 17
+  s_12410b6dd5ea86::t_23606b069d4f3d 19
+Sources/Matroska2/ContentCompression.swift
+  s_12410b6dd5ea86::t_5349c9e2e4d26b 6,13-14,17-18,21-24
+Sources/mkcleanreg/main.swift
+  s_12410b6dd5ea86::t_62d55ed4bb0c64 9,63,69,71
+Sources/mkcleanreg/MD5.swift
+  s_12410b6dd5ea86::t_62d55ed4bb0c64 1-98
+Tests/Matroska2Tests/CompressionTests.swift
+  s_12410b6dd5ea86::t_3c6ce6d8735ea3 1-79
+Sources/Matroska2/BZip2.swift
+  s_12410b6dd5ea86::t_5349c9e2e4d26b 1-5,8-22,25-168,220-222
+  s_12410b6dd5ea86::t_93565a058e21b6 169-219
+  s_12410b6dd5ea86::t_0504999f8bc2a3 6-7,23-24
+Sources/spectool/Documentation.swift
+  s_12410b6dd5ea86::t_25a7ca0df88f1f 133-143
+  s_12410b6dd5ea86::t_f5d87cfcafbde5 1-5,8-132,144-161
+Sources/ToolSupport/FileOutput.swift
+  s_12410b6dd5ea86::t_9718d03f0950ad 14
+Tests/CoreCTests/CoreTests.swift
+  s_12410b6dd5ea86::t_62d55ed4bb0c64 17-41,43-57
+Sources/Matroska2/CompressionBits.swift
+  s_12410b6dd5ea86::t_5349c9e2e4d26b 1-95
+Sources/Matroska2/ZlibEncoder.swift
+  s_12410b6dd5ea86::t_62d55ed4bb0c64 120,140,167-170,179,431
+  s_12410b6dd5ea86::t_8e21f51d34583f 1-119,121-139,141-166,171-178,180-430,432-444
+Sources/Matroska2/Validation.swift
+  s_12410b6dd5ea86::t_9718d03f0950ad 2,9
+README.md
+  s_12410b6dd5ea86::t_3c6ce6d8735ea3 32-41,68,74
+  s_12410b6dd5ea86::t_f83956c276c397 53
+Sources/Matroska2/SeekValidation.swift
+  s_12410b6dd5ea86::t_9718d03f0950ad 2,21
+Sources/CoreCString/Format.swift
+  s_12410b6dd5ea86::t_9718d03f0950ad 2-123,125
+Licenses/Zlib.txt
+  s_12410b6dd5ea86::t_5476471ec2a210 1-25
+Sources/spectool/XMLWhitespace.swift
+  s_12410b6dd5ea86::t_1731d9a6dd0211 1-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "51cb3a9d07dbc35dfdca435dafcedd0ba23b6513",
+  "prompts": {},
+  "sessions": {
+    "s_12410b6dd5ea86": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c45-e93a-76c2-96e1-956c62351809",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
