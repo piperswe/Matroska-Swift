@@ -31,6 +31,17 @@ jobs:
           Tests/Integration/fetch-reference.sh "$upstream"
           Tests/Integration/native.sh "$(swift build -c release --package-path Native --show-bin-path)" "$upstream"
           Tests/Integration/schema.sh "$(swift build -c release --show-bin-path)" "$upstream"
+      - name: Audit the native library against the public C declarations and reference archives
+        shell: bash
+        run: |
+          cmake -S "$RUNNER_TEMP/foundation" -B "$RUNNER_TEMP/reference-build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/reference-build" --parallel 3 --target matroska2 ebml2 corec_parser corec_node corec_array corec_str corec_charconvert corec_date corec_file
+          bin=$(swift build -c release --package-path Native --show-bin-path)
+          case "$RUNNER_OS" in
+            Linux) library="$bin/libMatroskaNative.so" ;;
+            macOS) library="$bin/libMatroskaNative.dylib" ;;
+          esac
+          python3 Tests/Integration/native-exports.py "$library" "$RUNNER_TEMP/reference-build"
       - name: Compare validator diagnostics for the eight public playback files
         if: runner.os == 'Linux'
         run: Tests/Integration/playback.sh "$(swift build -c release --show-bin-path)" "$RUNNER_TEMP/playback" --fetch

@@ -7,6 +7,18 @@ import Glibc
 #endif
 
 final class CoreTests: XCTestCase {
+    func testStreamAndLocalPaths() {
+        let base = CorePath("https://example.org/media/2020")
+        XCTAssertEqual(CorePath("../film.mkv").absolute(relativeTo: base), "https://example.org/media/2020/../film.mkv")
+        XCTAssertEqual(CorePath("/film.mkv").absolute(relativeTo: base), "https://example.org/film.mkv")
+        XCTAssertEqual(CorePath("mem://frame").parts.stem, "frame")
+        XCTAssertEqual(CorePath("http://server").parts.directory, "http://server")
+        XCTAssertEqual(CorePath("file:///outer//disc/../movie.mkv").reduced, "file:///outer/movie.mkv")
+        XCTAssertEqual(CorePath("https://example.org/media/2020/movie.mkv").relative(to: base), "movie.mkv")
+        XCTAssertEqual(CorePath("/").removingDelimiter, "/")
+        XCTAssertNil(CorePath("https://server").parent)
+    }
+
     func testStringDriver() {
         let floats: [(String, Double)] = [
             ("%g",100.25),("%f",100.25),("%f",0.25),("%.014g",100.25),("%14g",100.25),
