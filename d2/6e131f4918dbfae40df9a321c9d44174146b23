@@ -1,0 +1,31 @@
+Sources/ToolSupport/Clean.swift
+  s_24e7b9264e42f0::t_c8387c698b28f6 156,162,167,169,172-178,393
+  s_24e7b9264e42f0::t_793b9916897f9d 139,153-154,188,270-272,334,378-392
+Sources/ToolSupport/LegacyStereo.swift
+  s_24e7b9264e42f0::t_c8387c698b28f6 13-17
+  s_24e7b9264e42f0::t_47ab43dc554997 1-12,18-39
+.github/workflows/ci.yml
+  s_24e7b9264e42f0::t_f18f7d62682b87 28
+README.md
+  s_24e7b9264e42f0::t_183999448f5f49 61
+Tests/Matroska2Tests/TrackRewriteTests.swift
+  s_24e7b9264e42f0::t_f7777f4df82d1a 29-47
+Tests/Reference/stereo.mkc
+  s_24e7b9264e42f0::t_0183d452499345 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d26e131f4918dbfae40df9a321c9d44174146b23",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
