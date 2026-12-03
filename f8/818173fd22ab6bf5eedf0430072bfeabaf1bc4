@@ -1,0 +1,31 @@
+Sources/Matroska2/SeekValidation.swift
+  s_24e7b9264e42f0::t_7af1698f8807ca 1-69
+Native/Sources/FoundationExports/ElementIO.swift
+  s_24e7b9264e42f0::t_d38dac794f660d 137
+Sources/ToolSupport/Commands.swift
+  s_24e7b9264e42f0::t_d38dac794f660d 46-59,62,72
+Sources/ToolSupport/TrackRates.swift
+  s_24e7b9264e42f0::t_d38dac794f660d 1-35
+Sources/Matroska2/Validation.swift
+  s_24e7b9264e42f0::t_7af1698f8807ca 98,160-171,174-175
+Sources/Matroska2/Block.swift
+  s_24e7b9264e42f0::t_d38dac794f660d 14-31
+Tests/Matroska2Tests/MatroskaTests.swift
+  s_24e7b9264e42f0::t_e612b8faab9b7c 80-98,110-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f8818173fd22ab6bf5eedf0430072bfeabaf1bc4",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
