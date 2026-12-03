@@ -1,0 +1,27 @@
+Sources/Matroska2/TrackValidation.swift
+  s_24e7b9264e42f0::t_e6b258a5c63afe 1-109
+Sources/Matroska2/Validation.swift
+  s_24e7b9264e42f0::t_29c5d4bd00e516 92-95,194-197
+Sources/ToolSupport/Clean.swift
+  s_24e7b9264e42f0::t_4f3b479c35a1e6 152-173,175-176,260-265,267-271,273,322-323,343
+Sources/ToolSupport/VideoDimensions.swift
+  s_24e7b9264e42f0::t_04faec895c36b5 1-48
+Tests/Matroska2Tests/TrackRewriteTests.swift
+  s_24e7b9264e42f0::t_4459bcda59d2fe 7,15,29-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7609a069909906fa162a02991bcd3142ecd8d131",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
