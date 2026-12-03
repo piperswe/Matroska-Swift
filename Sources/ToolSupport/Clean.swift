@@ -200,7 +200,8 @@ private struct SegmentWriter {
                 if (track.type != 1 || options.optimizeVideo) && track.encodings.allSatisfy({ $0.compression == .headerStripping }) {
                     candidates[track.number] = track
                 }
-            } else if track.encodings.contains(where: { $0.compression == .lzo1x || $0.compression == .bzip2 }) {
+            } else if track.encodings.contains(where: { $0.compression == .lzo1x || $0.compression == .bzip2 }) ||
+                        (track.encodings.count == 1 && track.encodings[0].scope == 1 && track.encodings[0].compression == .zlib) {
                 updatedCompression[track.number] = .zlib
             }
         }

@@ -66,6 +66,29 @@ final class MatroskaTests: XCTestCase {
         XCTAssertThrowsError(try ContentCompression.lzo1x.decode(lzo.dropLast()))
     }
 
+    func testCompressedTrackRewritesPreserveSamplesAndSeekableCues() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let expected = (0..<4).map { Data([0, 0] + Array(repeating: [UInt8($0), 0], count: 7).joined()) }
+        func samples(_ document: MatroskaDocument) throws -> [Data] {
+            let segment = try XCTUnwrap(document.roots.last)
+            let track = try XCTUnwrap(document.tracks(in: segment).first)
+            let blocks = segment.children.filter { $0.id == 0x1F43B675 }.flatMap(\.children).filter { $0.id == 0xA3 }
+            return try blocks.flatMap { try document.block($0).frames }.map { try track.decode($0) }
+        }
+        for algorithm in ["zlib", "bzip2", "lzo1x", "header"] {
+            let input = try XCTUnwrap(Bundle.module.url(forResource: "packed-" + algorithm, withExtension: "mka", subdirectory: "Fixtures"))
+            XCTAssertEqual(try samples(MatroskaDocument(FileSource(input))), expected)
+            let output = directory.appendingPathComponent(algorithm + ".mka")
+            XCTAssertEqual(MatroskaCommand.run("mkclean", arguments: ["--remux", "--regression", input.path, output.path]), 0)
+            let rewritten = try MatroskaDocument(FileSource(output))
+            XCTAssertEqual(try samples(rewritten), expected)
+            XCTAssertNotNil(rewritten.roots.last?[0x1C53BB6B])
+            XCTAssertTrue(try rewritten.validate().filter { $0.severity == .error }.isEmpty)
+        }
+    }
+
     func testSchemaAndIndex() throws {
         XCTAssertGreaterThan(Matroska.schema.elements.count, 250)
         XCTAssertEqual(Matroska.schema.elements[0xA3]?.parent, 0x1F43B675)

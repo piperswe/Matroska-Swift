@@ -1,0 +1,20 @@
+# Generated with foundation-source mkclean at d69761114b79c1dfcb2226ceca84452835e745c3.
+# The other three remux outputs contain a C cue offset one byte before the Cluster.
+# Swift tests check the corrected seek target and every decompressed PCM sample.
+"packed-bzip2.mka" "" 458 f8ff7c1d1b8a2c7e489855b36a14393d
+"packed-bzip2.mka" "--no-optimize" 466 81122c0731f468dab445b5cf49635109
+"packed-bzip2.mka" "--optimize" 458 f8ff7c1d1b8a2c7e489855b36a14393d
+"packed-bzip2.mka" "--unsafe --optimize" 409 81b1e2da9eec0b4b685322fc597a6a19
+"packed-header.mka" "" 476 1c8c9131103ffb76e44d389f3605c069
+"packed-header.mka" "--no-optimize" 466 81122c0731f468dab445b5cf49635109
+"packed-header.mka" "--optimize" 458 f8ff7c1d1b8a2c7e489855b36a14393d
+"packed-header.mka" "--remux" 533 630c8642c9f5de1b1a1036f3c52c57b7
+"packed-header.mka" "--unsafe --optimize" 409 81b1e2da9eec0b4b685322fc597a6a19
+"packed-lzo1x.mka" "" 458 f8ff7c1d1b8a2c7e489855b36a14393d
+"packed-lzo1x.mka" "--no-optimize" 466 81122c0731f468dab445b5cf49635109
+"packed-lzo1x.mka" "--optimize" 458 f8ff7c1d1b8a2c7e489855b36a14393d
+"packed-lzo1x.mka" "--unsafe --optimize" 409 81b1e2da9eec0b4b685322fc597a6a19
+"packed-zlib.mka" "" 458 f8ff7c1d1b8a2c7e489855b36a14393d
+"packed-zlib.mka" "--no-optimize" 466 81122c0731f468dab445b5cf49635109
+"packed-zlib.mka" "--optimize" 458 f8ff7c1d1b8a2c7e489855b36a14393d
+"packed-zlib.mka" "--unsafe --optimize" 409 81b1e2da9eec0b4b685322fc597a6a19
