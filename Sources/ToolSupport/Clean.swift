@@ -4,6 +4,7 @@ import Matroska2
 private struct CleanOptions {
     var live = false, regression = false, unsafe = false, remux = false, keepCues = false
     var optimize = false, optimizeVideo = false, expand = false, forceZlib = false
+    var alternate3D = Set<UInt64>()
     var scale: UInt64?, profile: Int?
     var paths: [String] = []
     init(_ arguments: [String]) throws {
@@ -18,6 +19,9 @@ private struct CleanOptions {
             case "--keep-cues": keepCues = true
             case "--optimize", "--optimize_nv": optimize = true; optimizeVideo = arg == "--optimize"
             case "--no-optimize": expand = true
+            case "--alt-3d":
+                guard let text = args.next(), let number = UInt64(text), number > 0 else { throw WireError("Invalid stereo track number") }
+                alternate3D.insert(number)
             case "--doctype":
                 guard let text = args.next(), let n = Int(text), (1...7).contains(n) else { throw WireError("Invalid doctype") }
                 profile = n
@@ -36,12 +40,42 @@ private struct CleanOptions {
     }
 }
 
+/// Transformed frame data is spooled once so metadata and index calculations stay bounded.
+private final class FrameSpool {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("mkclean-" + UUID().uuidString)
+    private var handle: FileHandle?
+    deinit {
+        try? handle?.close()
+        if handle != nil { try? FileManager.default.removeItem(at: url) }
+    }
+    func append(_ data: Data) throws -> Piece {
+        if handle == nil {
+            guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
+            handle = try FileHandle(forUpdating: url)
+        }
+        guard let handle else { throw CocoaError(.fileWriteUnknown) }
+        let start = try handle.seekToEnd()
+        try handle.write(contentsOf: data)
+        return .spooled(self, start..<(start + UInt64(data.count)))
+    }
+    func stream(_ range: Range<UInt64>, _ sink: (Data) throws -> Void) throws {
+        guard let handle else { throw CoreError.endOfStream }
+        try handle.seek(toOffset: range.lowerBound)
+        var count = range.upperBound - range.lowerBound
+        while count > 0 {
+            guard let bytes = try handle.read(upToCount: Int(min(65536, count))), !bytes.isEmpty else { throw CoreError.endOfStream }
+            try sink(bytes)
+            count -= UInt64(bytes.count)
+        }
+    }
+}
+
 private indirect enum Piece {
-    case bytes(Data), source(Range<UInt64>), list([Piece], UInt64)
+    case bytes(Data), source(Range<UInt64>), spooled(FrameSpool, Range<UInt64>), list([Piece], UInt64)
     var length: UInt64 {
         switch self {
         case .bytes(let b): UInt64(b.count)
-        case .source(let r): r.upperBound - r.lowerBound
+        case .source(let r), .spooled(_, let r): r.upperBound - r.lowerBound
         case .list(_, let size): size
         }
     }
@@ -62,6 +96,7 @@ private indirect enum Piece {
     func stream(from source: any ByteSource, into sink: (Data) throws -> Void) throws {
         switch self {
         case .bytes(let bytes): try sink(bytes)
+        case .spooled(let file, let range): try file.stream(range, sink)
         case .source(let range): try source.chunks(in: range, sink)
         case .list(let pieces, _): for piece in pieces { try piece.stream(from: source, into: sink) }
         }
@@ -72,6 +107,19 @@ private struct Cue {
     var time, track: UInt64
     var cluster: Int
 }
+private enum FrameEncoding {
+    case plain, zlib, stripped(Data)
+    func encode(_ frame: Data) throws -> Data {
+        switch self {
+        case .plain: return frame
+        case .zlib: return try ContentCompression.deflate(frame)
+        case .stripped(let prefix):
+            guard frame.starts(with: prefix) else { throw CoreError.invalidData }
+            return Data(frame.dropFirst(prefix.count))
+        }
+    }
+}
+
 private struct SegmentWriter {
     let doc: MatroskaDocument
     let options: CleanOptions
@@ -80,7 +128,9 @@ private struct SegmentWriter {
     let originalScale, scale: UInt64
     let webM: Bool
     let version: Int
-    var updatedCompression: [UInt64: Bool] = [:]
+    let stereoTracks: Set<UInt64>
+    let spool = FrameSpool()
+    var updatedCompression: [UInt64: FrameEncoding] = [:]
     init(_ doc: MatroskaDocument, _ segment: IndexedElement, header: IndexedElement, options: CleanOptions) throws {
         self.doc = doc
         self.segment = segment
@@ -94,15 +144,44 @@ private struct SegmentWriter {
         let sourceVersion = try doc.unsigned(header[0x4285], default: 1)!
         guard sourceVersion <= 5 else { throw WireError("Unsupported document version") }
         version = options.profile.map { [0,1,2,3,2,1,4,5][$0] } ?? Int(sourceVersion)
+        stereoTracks = options.alternate3D.intersection(tracks.filter { $0.type == 1 }.map(\.number))
+        guard stereoTracks.isEmpty || (!webM && version >= 3) else { throw WireError("Alternate-eye blocks require Matroska v3 or later") }
+        var candidates: [UInt64: Track] = [:]
         for track in tracks {
             if options.expand || webM {
-                if !track.encodings.isEmpty { updatedCompression[track.number] = false }
+                if !track.encodings.isEmpty { updatedCompression[track.number] = .plain }
             }
             else if options.optimize && (track.type != 1 || options.optimizeVideo) && (options.forceZlib ||
                 track.codec.hasPrefix("A_PCM") || ["V_UNCOMPRESSED", "S_USF", "S_VOBSUB", "S_HDMV/PGS", "B_VOBBTN"].contains(track.codec)) {
-                updatedCompression[track.number] = true
+                updatedCompression[track.number] = .zlib
+            } else if options.optimize {
+                if !track.encodings.isEmpty { updatedCompression[track.number] = .plain }
+                if (track.type != 1 || options.optimizeVideo) && track.encodings.allSatisfy({ $0.compression == .headerStripping }) {
+                    candidates[track.number] = track
+                }
+            } else if track.encodings.contains(where: { $0.compression == .lzo1x || $0.compression == .bzip2 }) {
+                updatedCompression[track.number] = .zlib
             }
         }
+        var prefixes: [UInt64: Data] = [:]
+        for cluster in segment.children where cluster.id == 0x1F43B675 && !candidates.isEmpty {
+            for child in cluster.children {
+                guard let item = child.id == 0xA3 ? child : child[0xA1] else { continue }
+                let header = try doc.reader.source.exactly(at: item.header.dataPosition, count: Int(min(8, item.header.size ?? 0)))
+                let number = try VInt(header).value
+                guard let track = candidates[number] else { continue }
+                for encoded in try doc.block(item).frames {
+                    let frame = try track.decode(encoded)
+                    if let previous = prefixes[number] {
+                        let common = zip(previous, frame).prefix(while: { $0 == $1 }).count
+                        prefixes[number] = Data(previous.prefix(common))
+                    } else { prefixes[number] = frame }
+                    if prefixes[number]?.isEmpty == true { candidates.removeValue(forKey: number); break }
+                }
+                if candidates.isEmpty { break }
+            }
+        }
+        for (number, prefix) in prefixes where !prefix.isEmpty { updatedCompression[number] = .stripped(prefix) }
     }
     func scaled(_ value: Int64) throws -> Int64 {
         if originalScale == scale { return value }
@@ -122,7 +201,7 @@ private struct SegmentWriter {
         for child in children { try child.stream(from: doc.reader.source) { crc.update($0) } }
         return try .master(id, [.value(0xBF, .binary(crc.littleEndianBytes))] + children)
     }
-    func retained(_ node: IndexedElement) throws -> Piece? {
+    func retained(_ node: IndexedElement, stereo: Bool = false) throws -> Piece? {
         guard let definition = Matroska.schema.elements[node.id], node.id != 0xEC, node.id != 0xBF else { return nil }
         guard version >= definition.minimumVersion, definition.maximumVersion.map({ version <= $0 }) ?? true,
               !webM || definition.webM || (options.profile == 5 && definition.divX) else { return nil }
@@ -144,6 +223,9 @@ private struct SegmentWriter {
                    try doc.unsigned(node[0x54BA], default: height) == height {
                     children.removeAll { $0.id == 0x54B0 || $0.id == 0x54BA }
                 }
+            }
+            if node.id == 0xE0 && stereo {
+                return try .master(node.id, children.filter { $0.id != 0x53B8 }.compactMap { try retained($0) } + [.value(0x53B8, .unsigned(13))])
             }
             return try .master(node.id, children.compactMap { try retained($0) })
         }
@@ -194,14 +276,18 @@ private struct SegmentWriter {
             let ordered = leading.compactMap { entry[$0] } + entry.children.filter { !leading.contains($0.id) }
             var children = try ordered.filter {
                 $0.id != 0x9C && (encoding == nil || ($0.id != 0x6D80 && $0.id != 0x63A2))
-            }.compactMap { try retained($0) }
+            }.compactMap { try retained($0, stereo: stereoTracks.contains(number)) }
             if encoding != nil && !track.codecPrivate.isEmpty {
                 children.append(try .value(0x63A2, .binary(track.decode(track.codecPrivate, scope: 2))))
             }
             if !laced.contains(number) { children.append(try .value(0x9C, .unsigned(0))) }
-            if encoding == true {
-                children.append(try .master(0x6D80, [.master(0x6240, [.master(0x5034, [])])]))
+            let settings: [Piece]?
+            switch encoding {
+            case .stripped(let prefix): settings = try [.value(0x4254, .unsigned(3)), .value(0x4255, .binary(prefix))]
+            case .zlib: settings = []
+            default: settings = nil
             }
+            if let settings { children.append(try .master(0x6D80, [.master(0x6240, [.master(0x5034, settings)])])) }
             return try checkedMaster(0xAE, children)
         }
         return try checkedMaster(0x1654AE6B, entries)
@@ -223,7 +309,8 @@ private struct SegmentWriter {
             children = []
         }
         let originals = try inputClusters(doc, segment, live: options.live)
-        let layout = options.remux ? try remux(originals, document: doc, tracks: tracks, scale: originalScale) : originals
+        var layout = options.remux || !stereoTracks.isEmpty ? try remux(originals, document: doc, tracks: tracks, scale: originalScale) : originals
+        if !stereoTracks.isEmpty { try pairStereoFields(&layout, tracks: stereoTracks, document: doc) }
         for cluster in layout {
             try flush()
             base = try scaled(cluster.timestamp)
@@ -268,18 +355,18 @@ private struct SegmentWriter {
                     cues.append(.init(time: UInt64(time), track: number.value, cluster: clusters.count))
                 }
                 let blockPiece: Piece
-                if let zlib = updatedCompression[number.value], let track = tracks.first(where: { $0.number == number.value }) {
+                if let encoding = updatedCompression[number.value], let track = tracks.first(where: { $0.number == number.value }) {
                     var block = try slot.block ?? doc.block(item)
                     block.timestamp = newRelative
                     block.frames = try block.frames.map {
                         let frame = try track.decode($0)
-                        return zlib ? try ContentCompression.deflate(frame) : frame
+                        return try encoding.encode(frame)
                     }
                     if block.lacing == .fixed && block.frames.contains(where: { $0.count != block.frames[0].count }) { block.lacing = .ebml }
-                    blockPiece = try .value(item.id, .binary(block.encoded()))
+                    blockPiece = try spool.append(EBMLWriter.element(item.id, block.encoded()))
                 } else if var block = slot.block {
                     block.timestamp = newRelative
-                    blockPiece = try .value(item.id, .binary(block.encoded()))
+                    blockPiece = try spool.append(EBMLWriter.element(item.id, block.encoded()))
                 } else if newRelative != relative {
                     let pos = item.header.dataPosition + UInt64(number.width)
                     blockPiece = try .sequence([.source(item.header.position..<pos),

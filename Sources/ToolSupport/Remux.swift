@@ -140,3 +140,29 @@ func remux(_ originals: [ClusterLayout], document: MatroskaDocument, tracks: [Tr
     }
     return result
 }
+
+func pairStereoFields(_ layout: inout [ClusterLayout], tracks: Set<UInt64>, document: MatroskaDocument) throws {
+    for index in layout.indices {
+        var first: [UInt64: Int] = [:]
+        var paired: [ScheduledElement] = []
+        for slot in layout[index].children {
+            guard tracks.contains(slot.track) else { paired.append(slot); continue }
+            if let left = first.removeValue(forKey: slot.track) {
+                let prior = paired[left]
+                guard let leftNode = prior.node.id == 0xA3 ? prior.node : prior.node[0xA1],
+                      let rightNode = slot.node.id == 0xA3 ? slot.node : slot.node[0xA1] else { throw CoreError.invalidData }
+                var block = try prior.block ?? document.block(leftNode)
+                let right = try slot.block ?? document.block(rightNode)
+                if block.frames.count == 1 && right.frames.count == 1 {
+                    block.frames.append(right.frames[0])
+                    block.lacing = try block.preferredLacing()
+                    paired[left].block = block
+                    continue
+                }
+            }
+            first[slot.track] = paired.count
+            paired.append(slot)
+        }
+        layout[index].children = paired
+    }
+}
