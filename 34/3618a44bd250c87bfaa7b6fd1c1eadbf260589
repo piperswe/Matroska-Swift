@@ -1,0 +1,25 @@
+README.md
+  s_24e7b9264e42f0::t_f15ba94a00a956 59
+Tests/Integration/playback.sh
+  s_24e7b9264e42f0::t_cdfc0ff7ac511e 19-20,22-30,32-39
+Tests/Reference/validator.tsv
+  s_24e7b9264e42f0::t_6c20ee925de73f 1-49
+Sources/Matroska2/Validation.swift
+  s_24e7b9264e42f0::t_13068cca7d485f 18-22,38-59,75-95,103,105,117-124,150-154,160-161,233
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "343618a44bd250c87bfaa7b6fd1c1eadbf260589",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
