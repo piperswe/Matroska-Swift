@@ -115,21 +115,18 @@ public func getText(_ ptr: ConstRaw?, _ out: UnsafeMutablePointer<CChar>?, _ cou
 }
 @_cdecl("EBML_BinarySetData")
 public func setBinary(_ ptr: Raw?, _ data: ConstRaw?, _ count: Int) -> err_t {
-    guard let ptr, let s = storage(ptr), count >= 0, count == 0 || data != nil else { return -4 }
-    let buffer = malloc(max(count,1))
-    guard let buffer else { return -2 }
-    if let data { memcpy(buffer,data,count) }
-    free(s.value)
-    s.value = buffer
+    guard let ptr, count >= 0, count == 0 || data != nil else { return -4 }
     let binary = ptr.assumingMemoryBound(to: ebml_binary.self)
-    binary.pointee.Data._Begin = buffer.assumingMemoryBound(to: CChar.self)
-    binary.pointee.Data._Used = count
+    var replacement = array()
+    guard arrayAppend(&replacement, data, count, 0) != 0 else { return -2 }
+    arrayClear(&binary.pointee.Data)
+    binary.pointee.Data = replacement
     binary.pointee.Base.DataSize = filepos_t(count)
     markChanged(ptr)
     return 0
 }
 @_cdecl("EBML_BinaryGetData")
-public func getBinary(_ ptr: ConstRaw?) -> ConstRaw? { storage(ptr)?.value.map(ConstRaw.init) }
+public func getBinary(_ ptr: ConstRaw?) -> ConstRaw? { ptr?.assumingMemoryBound(to: ebml_binary.self).pointee.Data._Begin.map(ConstRaw.init) }
 @_cdecl("EBML_DateTime")
 public func dateTime(_ ptr: ConstRaw?) -> datetime_t { datetime_t(truncatingIfNeeded: integer(ptr) / 1_000_000_000) }
 @_cdecl("EBML_DateSetDateTime")

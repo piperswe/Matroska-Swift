@@ -200,7 +200,7 @@ private func emitPayload(_ p: Raw, defaults: bool_t, at position: filepos_t?, _ 
         if trailing && extra > 0 { try send(fill) }
     } else {
         var offset = 0
-        let n = Int(dataSize(p, defaults)), ptr = getBinary(p)
+        let n = Int(dataSize(p, defaults)), ptr = classID(p) == 0xEC ? nil : getBinary(p)
         guard ptr != nil || n == 0 || classID(p) == 0xEC else { throw CoreError.invalidData }
         while offset < n {
             let count = min(65536, n - offset)

@@ -14,4 +14,6 @@ for name in string_test file_test node_test; do
 done
 "${compiler[@]}" "$root/Tests/Integration/native-client.c" -lMatroskaNative -o "$work/client"
 "$work/client" "$root/Tests/Matroska2Tests/Fixtures/pcm.mka"
-echo "All three upstream C drivers and the downstream client passed."
+"${compiler[@]}" "$root/Tests/Integration/native-arrays.c" -lMatroskaNative -o "$work/arrays"
+"$work/arrays"
+echo "All three upstream C drivers and both downstream clients passed."

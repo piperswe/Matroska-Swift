@@ -84,6 +84,9 @@ public func releaseNode(_ raw: Raw?) {
         _ = setParent(Raw(child), nil, nil)
         releaseNode(Raw(child))
     }
+    if isPart(raw, UInt32(MS_BINARY)) != 0 || ms_class(raw) == EBML_getContextEbmlCrc32().pointee.Class {
+        arrayClear(&raw.assumingMemoryBound(to: ebml_binary.self).pointee.Data)
+    }
     dispose(raw)
     free(raw)
 }

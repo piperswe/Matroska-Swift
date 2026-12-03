@@ -167,3 +167,14 @@ bool_t ms_is_part(fourcc_t id, fourcc_t base) {
         default: return ms_is_part(EBML_ELEMENT_CLASS,base);
     }
 }
+
+/* The default heap's empty-array sentinel refers to its own C object. */
+extern void *ms_heap_alloc(const void *, size_t);
+extern void ms_heap_free(const void *, void *, size_t);
+extern void *ms_heap_reallocate(const void *, void *, size_t, size_t);
+extern void ms_heap_write(const void *, void *, const void *, size_t, size_t);
+static const cc_memheap default_heap = {
+    ms_heap_alloc, ms_heap_free, ms_heap_reallocate, ms_heap_write,
+    &default_heap, (size_t)1 << (sizeof(size_t) * 8 - 1)
+};
+const cc_memheap *MemHeap_GetDefault(void) { return &default_heap; }
