@@ -56,7 +56,7 @@ swift build -c release --package-path Native
 swift run -c release mkcleanreg Tests/Reference/pcm.mkc --quiet --corpus Tests/Matroska2Tests/Fixtures
 ```
 
-CI also compiles the original three C test drivers against the native library, regenerates the schema files, compares validator transcripts for all eight public playback files, and cross-builds the libraries for four Apple simulator SDKs. The playback script accepts an existing media cache. Passing `--fetch` downloads missing files and verifies their SHA-256 digests. [Public playback suite](https://github.com/ietf-wg-cellar/matroska-test-files/tree/e6965e5ca666322ed93e2748a10a4f132309e005)
+CI also compiles the original three C test drivers against the native library, regenerates the schema files, compares validator transcripts for all eight public playback files, and cross-builds the libraries for four Apple simulator SDKs. The playback suite also checks 63 complete cleaner outputs against the sizes and MD5s produced by the C executable across eight modes. The original cleaner crashes when asked to retain the damaged sample’s cues, so that combination has no reference digest. The playback script accepts an existing media cache. Passing `--fetch` downloads missing files and verifies their SHA-256 digests. [Public playback suite](https://github.com/ietf-wg-cellar/matroska-test-files/tree/e6965e5ca666322ed93e2748a10a4f132309e005)
 
 The historical `mkcleanreg` manifest contains 181 size and MD5 comparisons across 35 inputs. To run it, build the release tools and pass `--corpus /path/to/media` to `mkcleanreg`. The runner lists every unavailable input and exits unsuccessfully when any row is missing or fails. The 12 checked-in PCM comparisons use output sizes and hashes from the pinned C executable.
 

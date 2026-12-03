@@ -48,6 +48,9 @@ jobs:
         run: |
           Tests/Integration/playback.sh "$(swift build -c release --show-bin-path)" "$RUNNER_TEMP/playback" --fetch
           Tests/Integration/playback.sh "$RUNNER_TEMP/native-tools" "$RUNNER_TEMP/playback"
+      - name: Compare public playback rewrites with the reference cleaner
+        if: runner.os == 'Linux'
+        run: swift run -c release mkcleanreg Tests/Reference/playback.mkc --quiet --corpus "$RUNNER_TEMP/playback"
       - name: Run the six original Xiph cleaner regressions
         if: runner.os == 'Linux'
         run: Tests/Integration/historical.sh "$(swift build -c release --show-bin-path)" "$RUNNER_TEMP/corpus" --fetch

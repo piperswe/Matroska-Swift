@@ -88,9 +88,9 @@ private indirect enum Piece {
         }
         return .list(pieces, size)
     }
-    static func master(_ id: UInt32, _ children: [Piece], live: Bool = false) throws -> Piece {
+    static func master(_ id: UInt32, _ children: [Piece], live: Bool = false, sizeWidth: Int? = nil) throws -> Piece {
         let body = try sequence(children)
-        return try sequence([.bytes(EBMLWriter.header(id: id, size: live ? nil : body.length)), body])
+        return try sequence([.bytes(EBMLWriter.header(id: id, size: live ? nil : body.length, sizeWidth: sizeWidth)), body])
     }
     static func value(_ id: UInt32, _ value: ElementValue) throws -> Piece { try .bytes(EBMLWriter.value(id, value)) }
     func stream(from source: any ByteSource, into sink: (Data) throws -> Void) throws {
@@ -137,7 +137,9 @@ private struct SegmentWriter {
         self.options = options
         tracks = try doc.tracks(in: segment)
         originalScale = try doc.unsigned(segment[0x1549A966]?[0x2AD7B1], default: 1_000_000)!
-        scale = options.scale ?? originalScale
+        var defaultScale = originalScale
+        while defaultScale > 0, defaultScale < 100_000 { defaultScale *= 2 }
+        scale = options.scale ?? defaultScale
         guard originalScale > 0, scale > 0 else { throw WireError("Zero timestamp scale") }
         let docType = try doc.text(header[0x4282])
         webM = options.profile.map { $0 == 4 } ?? (docType == "webm")
@@ -241,9 +243,7 @@ private struct SegmentWriter {
     }
     func info() throws -> Piece {
         let info = segment[0x1549A966]
-        var children = try (info?.children ?? []).filter {
-            ![0x2AD7B1,0x4D80,0x5741,0x4461,0x4489].contains($0.id)
-        }.compactMap { try retained($0) }
+        var children: [Piece] = []
         if scale != 1_000_000 { children.append(try .value(0x2AD7B1, .unsigned(scale))) }
         if let duration = info?[0x4489], !options.live {
             let val = try doc.value(duration)
@@ -260,10 +260,21 @@ private struct SegmentWriter {
         let library = try doc.text(info?[0x4D80]) ?? "", writer = try doc.text(info?[0x5741]) ?? ""
         var previous = [library, library == writer ? "" : writer].filter { !$0.isEmpty }.joined(separator: " + ")
         if previous.hasPrefix("mkclean "), let split = previous.range(of: " from ") { previous = String(previous[split.upperBound...]) }
-        children.append(try .value(0x4D80, .string(options.regression ? "libebml2 + libmatroska2" : "EBML2 + Matroska2 (Swift)")))
-        children.append(try .value(0x5741, .string((options.regression ? "mkclean regression" : "mkclean Swift") + (previous.isEmpty ? "" : " from " + previous))))
-        if options.regression { children.append(try .value(0x4461, .date(1_000_000_000))) }
-        else if let date = info?[0x4461] { children.append(.source(date.range)) }
+        let muxer = try Piece.value(0x4D80, .string(options.regression ? "libebml2 + libmatroska2" : "EBML2 + Matroska2 (Swift)"))
+        let app = try Piece.value(0x5741, .string((options.regression ? "mkclean regression" : "mkclean Swift") + (previous.isEmpty ? "" : " from " + previous)))
+        var replacements = [UInt32(0x4D80): muxer, 0x5741: app]
+        if options.regression {
+            replacements[0x4461] = try .value(0x4461, .date(1_000_000_000))
+        } else if options.remux || info?[0x4461] == nil {
+            replacements[0x4461] = try .value(0x4461, .date(Int64(Date().timeIntervalSinceReferenceDate) * 1_000_000_000))
+        }
+        for node in info?.children ?? [] where node.id != 0x4489 && node.id != 0x2AD7B1 {
+            if let replacement = replacements.removeValue(forKey: node.id) { children.append(replacement) }
+            else if let piece = try retained(node) { children.append(piece) }
+        }
+        for id: UInt32 in [0x4D80, 0x5741, 0x4461] {
+            if let missing = replacements[id] { children.append(missing) }
+        }
         return try checkedMaster(0x1549A966, children)
     }
     func trackTable(_ table: IndexedElement, laced: Set<UInt64>) throws -> Piece {
@@ -274,13 +285,17 @@ private struct SegmentWriter {
             let encoding = updatedCompression[number]
             let leading: [UInt32] = [0xD7, 0x83, 0x86]
             let ordered = leading.compactMap { entry[$0] } + entry.children.filter { !leading.contains($0.id) }
-            var children = try ordered.filter {
-                $0.id != 0x9C && (encoding == nil || ($0.id != 0x6D80 && $0.id != 0x63A2))
-            }.compactMap { try retained($0, stereo: stereoTracks.contains(number)) }
-            if encoding != nil && !track.codecPrivate.isEmpty {
-                children.append(try .value(0x63A2, .binary(track.decode(track.codecPrivate, scope: 2))))
+            var children = try ordered.compactMap { node -> Piece? in
+                if node.id == 0x9C { return laced.contains(number) ? nil : try .value(0x9C, .unsigned(0)) }
+                if encoding != nil {
+                    if node.id == 0x6D80 { return nil }
+                    if node.id == 0x63A2 {
+                        return try .value(node.id, .binary(track.decode(track.codecPrivate, scope: 2)))
+                    }
+                }
+                return try retained(node, stereo: stereoTracks.contains(number))
             }
-            if !laced.contains(number) { children.append(try .value(0x9C, .unsigned(0))) }
+            if entry[0x9C] == nil, !laced.contains(number) { children.append(try .value(0x9C, .unsigned(0))) }
             let settings: [Piece]?
             switch encoding {
             case .stripped(let prefix): settings = try [.value(0x4254, .unsigned(3)), .value(0x4255, .binary(prefix))]
@@ -298,13 +313,15 @@ private struct SegmentWriter {
         var laced = Set<UInt64>()
         var base: Int64 = 0
         var previousBase: Int64?
+        var unknownSize = false
+        let knownTracks = Set(tracks.map(\.number))
         let cueTrack = tracks.first(where: { $0.type == 1 })?.number ?? tracks.first?.number
         func flush() throws {
             guard !children.isEmpty else { return }
-            if !options.unsafe, !options.live, let previous = clusters.last {
+            if !options.unsafe, let previous = clusters.last {
                 children.insert(try .value(0xAB, .unsigned(previous.length)), at: 1)
             }
-            clusters.append(try .master(0x1F43B675, children, live: options.live))
+            clusters.append(try .master(0x1F43B675, children, live: options.live || unknownSize))
             previousBase = base
             children = []
         }
@@ -313,6 +330,7 @@ private struct SegmentWriter {
         if !stereoTracks.isEmpty { try pairStereoFields(&layout, tracks: stereoTracks, document: doc) }
         for cluster in layout {
             try flush()
+            unknownSize = cluster.unknownSize
             base = try scaled(cluster.timestamp)
             if let previousBase, previousBase >= base {
                 guard previousBase < .max else { throw CoreError.limitExceeded }
@@ -323,11 +341,12 @@ private struct SegmentWriter {
                 let child = slot.node
                 let clusterTime = slot.clusterTime
                 guard let item = child.id == 0xA3 ? child : child[0xA1] else {
-                    if ![0xE7,0xA7,0xAB].contains(child.id), let piece = try retained(child) { children.append(piece) }
+                    if ![0xE7,0xA7,0xAB,0xA0].contains(child.id), let piece = try retained(child) { children.append(piece) }
                     continue
                 }
                 let prefix = try doc.reader.source.exactly(at: item.header.dataPosition, count: Int(min(11, item.header.size ?? 0)))
                 let number = try VInt(prefix)
+                guard knownTracks.contains(number.value) else { continue }
                 guard prefix.count >= number.width + 3 else { throw WireError("Incomplete block header") }
                 let relative = Int16(bitPattern: UInt16(prefix[number.width]) << 8 | UInt16(prefix[number.width + 1]))
                 let flags = prefix[number.width + 2]
@@ -367,11 +386,19 @@ private struct SegmentWriter {
                 } else if var block = slot.block {
                     block.timestamp = newRelative
                     blockPiece = try spool.append(EBMLWriter.element(item.id, block.encoded()))
-                } else if newRelative != relative {
-                    let pos = item.header.dataPosition + UInt64(number.width)
-                    blockPiece = try .sequence([.source(item.header.position..<pos),
-                        .bytes(integerBytes(UInt64(UInt16(bitPattern: newRelative)), width: 2)), .source((pos+2)..<item.end)])
-                } else { blockPiece = .source(item.range) }
+                } else {
+                    let header = try EBMLWriter.header(id: item.id, size: item.header.size)
+                    let start = item.header.dataPosition
+                    if newRelative == relative, UInt64(header.count) == start - item.header.position {
+                        blockPiece = .source(item.range)
+                    } else if newRelative == relative {
+                        blockPiece = try .sequence([.bytes(header), .source(start..<item.end)])
+                    } else {
+                        let pos = start + UInt64(number.width)
+                        blockPiece = try .sequence([.bytes(header), .source(start..<pos),
+                            .bytes(integerBytes(UInt64(UInt16(bitPattern: newRelative)), width: 2)), .source((pos+2)..<item.end)])
+                    }
+                }
                 if child.id == 0xA3 { children.append(blockPiece) }
                 else {
                     children.append(try .master(child.id, child.children.compactMap { $0.id == 0xA1 ? blockPiece : try retained($0) }))
@@ -386,7 +413,7 @@ private struct SegmentWriter {
         let (clusters, generated, laced) = try clusterPieces()
         var levels: [(UInt32, Piece)] = [(0x1549A966, try info())]
         if let tracks = segment[0x1654AE6B] { levels.append((tracks.id, try trackTable(tracks, laced: laced))) }
-        for value in [UInt32(0x1043A770),0x1941A469,0x1254C367] {
+        for value in [UInt32(0x1043A770),0x1941A469,0x1254C367] where !options.live {
             for child in segment.children where child.id == value {
                 levels.append((value, try checkedMaster(value, child.children.compactMap { try retained($0) })))
             }
@@ -443,7 +470,8 @@ private struct SegmentWriter {
             }
             if stable { break }
         }
-        return try .master(segment.id, [seek, padding] + levels.map(\.1) + clusters)
+        let pieces = [seek, padding] + levels.map(\.1) + clusters
+        return try .master(segment.id, pieces, sizeWidth: segment.header.size == nil ? 8 : nil)
     }
 }
 

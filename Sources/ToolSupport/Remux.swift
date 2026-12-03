@@ -16,6 +16,7 @@ struct ScheduledElement {
 struct ClusterLayout {
     let timestamp: Int64
     var children: [ScheduledElement]
+    var unknownSize = false
 }
 
 func inputClusters(_ doc: MatroskaDocument, _ segment: IndexedElement, live: Bool) throws -> [ClusterLayout] {
@@ -23,7 +24,7 @@ func inputClusters(_ doc: MatroskaDocument, _ segment: IndexedElement, live: Boo
         let raw = try doc.unsigned(cluster[0xE7], default: 0)!
         let (shifted, overflow) = raw.addingReportingOverflow(live ? 12345 : 0)
         guard !overflow, let time = Int64(exactly: shifted) else { throw CoreError.limitExceeded }
-        return ClusterLayout(timestamp: time, children: cluster.children.map { ScheduledElement(node: $0, clusterTime: time) })
+        return ClusterLayout(timestamp: time, children: cluster.children.map { ScheduledElement(node: $0, clusterTime: time) }, unknownSize: cluster.header.size == nil)
     }
 }
 
