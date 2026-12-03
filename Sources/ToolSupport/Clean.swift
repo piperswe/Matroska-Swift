@@ -1,0 +1,311 @@
+import Foundation
+import Matroska2
+
+private struct CleanOptions {
+    var live = false, regression = false, unsafe = false, remux = false, keepCues = false
+    var optimize = false, optimizeVideo = false, expand = false, forceZlib = false
+    var scale: UInt64?, profile: Int?
+    var paths: [String] = []
+    init(_ arguments: [String]) throws {
+        var args = arguments.makeIterator()
+        while let arg = args.next() {
+            switch arg {
+            case "--quiet": break
+            case "--live": live = true
+            case "--unsafe": unsafe = true
+            case "--regression": regression = true
+            case "--remux": remux = true
+            case "--keep-cues": keepCues = true
+            case "--optimize", "--optimize_nv": optimize = true; optimizeVideo = arg == "--optimize"
+            case "--no-optimize": expand = true
+            case "--doctype":
+                guard let text = args.next(), let n = Int(text), (1...7).contains(n) else { throw WireError("Invalid doctype") }
+                profile = n
+            case "--timecodescale":
+                guard let text = args.next(), let n = UInt64(text), n > 0 else { throw WireError("Invalid timestamp scale") }
+                scale = n
+            case "--compalgo":
+                guard args.next() == "0" else { throw WireError("Only zlib compression can be selected") }
+                forceZlib = true
+            default:
+                guard !arg.hasPrefix("--") else { throw WireError("Unsupported option \(arg)") }
+                paths.append(arg)
+            }
+        }
+        guard (1...2).contains(paths.count) else { throw WireError("Expected input and optional output file") }
+    }
+}
+
+private indirect enum Piece {
+    case bytes(Data), source(Range<UInt64>), list([Piece], UInt64)
+    var length: UInt64 {
+        switch self {
+        case .bytes(let b): UInt64(b.count)
+        case .source(let r): r.upperBound - r.lowerBound
+        case .list(_, let size): size
+        }
+    }
+    static func sequence(_ pieces: [Piece]) throws -> Piece {
+        var size: UInt64 = 0
+        for piece in pieces {
+            let (next, overflow) = size.addingReportingOverflow(piece.length)
+            guard !overflow else { throw CoreError.limitExceeded }
+            size = next
+        }
+        return .list(pieces, size)
+    }
+    static func master(_ id: UInt32, _ children: [Piece], live: Bool = false) throws -> Piece {
+        let body = try sequence(children)
+        return try sequence([.bytes(EBMLWriter.header(id: id, size: live ? nil : body.length)), body])
+    }
+    static func value(_ id: UInt32, _ value: ElementValue) throws -> Piece { try .bytes(EBMLWriter.value(id, value)) }
+    func stream(from source: any ByteSource, into sink: (Data) throws -> Void) throws {
+        switch self {
+        case .bytes(let bytes): try sink(bytes)
+        case .source(let range): try source.chunks(in: range, sink)
+        case .list(let pieces, _): for piece in pieces { try piece.stream(from: source, into: sink) }
+        }
+    }
+}
+
+private struct Cue {
+    var time, track: UInt64
+    var cluster: Int
+}
+private struct SegmentWriter {
+    let doc: MatroskaDocument
+    let options: CleanOptions
+    let segment: IndexedElement
+    let tracks: [Track]
+    let originalScale, scale: UInt64
+    let webM: Bool
+    let version: Int
+    var updatedCompression: [UInt64: Bool] = [:]
+    init(_ doc: MatroskaDocument, _ segment: IndexedElement, header: IndexedElement, options: CleanOptions) throws {
+        self.doc = doc
+        self.segment = segment
+        self.options = options
+        tracks = try doc.tracks(in: segment)
+        originalScale = try doc.unsigned(segment[0x1549A966]?[0x2AD7B1], default: 1_000_000)!
+        scale = options.scale ?? originalScale
+        guard originalScale > 0, scale > 0 else { throw WireError("Zero timestamp scale") }
+        let docType = try doc.text(header[0x4282])
+        webM = options.profile.map { $0 == 4 } ?? (docType == "webm")
+        let sourceVersion = try doc.unsigned(header[0x4287], default: 1)!
+        guard sourceVersion <= 5 else { throw WireError("Unsupported document version") }
+        version = options.profile.map { [0,1,2,3,2,3,4,5][$0] } ?? Int(sourceVersion)
+        for track in tracks {
+            if options.expand { updatedCompression[track.number] = false }
+            else if options.forceZlib || (options.optimize && (track.type != 1 || options.optimizeVideo)
+                && (track.codec.hasPrefix("A_PCM") || track.codec == "V_UNCOMPRESSED")) {
+                updatedCompression[track.number] = true
+            }
+        }
+    }
+    func scaled(_ value: Int64) throws -> Int64 {
+        if originalScale == scale { return value }
+        let product = value.magnitude.multipliedFullWidth(by: originalScale)
+        guard product.high < scale else { throw CoreError.limitExceeded }
+        let result = scale.dividingFullWidth(product).quotient
+        guard let n = Int64(exactly: result) else { throw CoreError.limitExceeded }
+        return value < 0 ? -n : n
+    }
+    func ticks(_ value: UInt64) throws -> UInt64 {
+        guard let signed = Int64(exactly: value) else { throw CoreError.limitExceeded }
+        return try UInt64(scaled(signed))
+    }
+    func checkedMaster(_ id: UInt32, _ children: [Piece]) throws -> Piece {
+        if options.unsafe || options.live { return try .master(id, children) }
+        var crc = CRC32()
+        for child in children { try child.stream(from: doc.reader.source) { crc.update($0) } }
+        return try .master(id, [.value(0xBF, .binary(crc.littleEndianBytes))] + children)
+    }
+    func retained(_ node: IndexedElement) throws -> Piece? {
+        guard let definition = Matroska.schema.elements[node.id], node.id != 0xEC, node.id != 0xBF else { return nil }
+        if definition.kind == .master {
+            return try .master(node.id, node.children.compactMap { try retained($0) })
+        }
+        if originalScale != scale {
+            if node.id == 0x9B {
+                return try .value(node.id, .unsigned(ticks(doc.unsigned(node)!)))
+            }
+            if node.id == 0xFB, case .signed(let value) = try doc.value(node) {
+                return try .value(node.id, .signed(scaled(value)))
+            }
+        }
+        return .source(node.range)
+    }
+    func info() throws -> Piece {
+        let info = segment[0x1549A966]
+        var children = try (info?.children ?? []).filter {
+            ![0x2AD7B1,0x4D80,0x5741,0x4461,0x4489].contains($0.id)
+        }.compactMap { try retained($0) }
+        children.append(try .value(0x2AD7B1, .unsigned(scale)))
+        if let duration = info?[0x4489], !options.live {
+            let val = try doc.value(duration)
+            let original: Double
+            switch val {
+            case .float32(let d): original = Double(d)
+            case .float64(let d): original = d
+            default: throw CoreError.invalidData
+            }
+            children.append(try .value(0x4489, .float64(original * Double(originalScale) / Double(scale))))
+        }
+        let library = try doc.text(info?[0x4D80]) ?? "", writer = try doc.text(info?[0x5741]) ?? ""
+        var previous = [library, library == writer ? "" : writer].filter { !$0.isEmpty }.joined(separator: " + ")
+        if previous.hasPrefix("mkclean "), let split = previous.range(of: " from ") { previous = String(previous[split.upperBound...]) }
+        children.append(try .value(0x4D80, .string(options.regression ? "libebml2 + libmatroska2" : "EBML2 + Matroska2 (Swift)")))
+        children.append(try .value(0x5741, .string((options.regression ? "mkclean regression" : "mkclean Swift") + (previous.isEmpty ? "" : " from " + previous))))
+        if options.regression { children.append(try .value(0x4461, .date(1_000_000_000))) }
+        else if let date = info?[0x4461] { children.append(.source(date.range)) }
+        return try checkedMaster(0x1549A966, children)
+    }
+    func trackTable(_ table: IndexedElement) throws -> Piece {
+        let entries: [Piece] = try table.children.filter { $0.id == 0xAE }.map { entry in
+            guard let number = try doc.unsigned(entry[0xD7]), let zlib = updatedCompression[number],
+                  let track = tracks.first(where: { $0.number == number }) else { return try retained(entry)! }
+            var children = try entry.children.filter { $0.id != 0x6D80 && $0.id != 0x63A2 }.compactMap { try retained($0) }
+            if entry[0x63A2] != nil { children.append(try .value(0x63A2, .binary(track.decode(track.codecPrivate, scope: 2)))) }
+            if zlib {
+                children.append(try .master(0x6D80, [.master(0x6240, [.master(0x5034, [.value(0x4254, .unsigned(0))])])]))
+            }
+            return try .master(0xAE, children)
+        }
+        return try checkedMaster(0x1654AE6B, entries)
+    }
+
+    func clusterPieces() throws -> ([Piece], [Cue]) {
+        var clusters: [Piece] = [], cues: [Cue] = [], children: [Piece] = []
+        var base: Int64 = 0
+        var haveBlock = false
+        let cueTrack = tracks.first(where: { $0.type == 1 })?.number ?? tracks.first?.number
+        func flush() throws {
+            guard !children.isEmpty else { return }
+            clusters.append(try .master(0x1F43B675, children, live: options.live))
+            children = []
+            haveBlock = false
+        }
+        for cluster in segment.children where cluster.id == 0x1F43B675 {
+            let rawBase = try doc.unsigned(cluster[0xE7], default: 0)!
+            guard let clusterTime = Int64(exactly: rawBase) else { throw CoreError.limitExceeded }
+            if !options.remux || children.isEmpty {
+                try flush()
+                base = try scaled(clusterTime)
+                children = [try .value(0xE7, .unsigned(UInt64(base)))]
+            }
+            for child in cluster.children {
+                guard let item = child.id == 0xA3 ? child : child[0xA1] else {
+                    if ![0xE7,0xA7,0xAB].contains(child.id), let piece = try retained(child) { children.append(piece) }
+                    continue
+                }
+                let prefix = try doc.reader.source.exactly(at: item.header.dataPosition, count: Int(min(11, item.header.size ?? 0)))
+                let number = try VInt(prefix)
+                guard prefix.count >= number.width + 3 else { throw WireError("Incomplete block header") }
+                let relative = Int16(bitPattern: UInt16(prefix[number.width]) << 8 | UInt16(prefix[number.width + 1]))
+                let flags = prefix[number.width + 2]
+                let (pts, overflow) = clusterTime.addingReportingOverflow(Int64(relative))
+                guard !overflow else { throw CoreError.limitExceeded }
+                let time = try scaled(pts)
+                let key = child.id == 0xA3 ? flags & 128 != 0 : child[0xFB] == nil
+                if (options.remux && haveBlock && key && number.value == cueTrack) || Int16(exactly: time - base) == nil {
+                    try flush()
+                    base = max(0, time)
+                    children = [try .value(0xE7, .unsigned(UInt64(base)))]
+                }
+                guard let newRelative = Int16(exactly: time - base) else { throw WireError("Block timestamp out of range") }
+                if key && number.value == cueTrack && time >= 0 && cues.last?.cluster != clusters.count {
+                    cues.append(.init(time: UInt64(time), track: number.value, cluster: clusters.count))
+                }
+                let blockPiece: Piece
+                if let zlib = updatedCompression[number.value], let track = tracks.first(where: { $0.number == number.value }) {
+                    var block = try doc.block(item)
+                    block.timestamp = newRelative
+                    block.frames = try block.frames.map {
+                        let frame = try track.decode($0)
+                        return zlib ? try ContentCompression.deflate(frame) : frame
+                    }
+                    if block.lacing == .fixed && block.frames.contains(where: { $0.count != block.frames[0].count }) { block.lacing = .ebml }
+                    blockPiece = try .value(item.id, .binary(block.encoded()))
+                } else if newRelative != relative {
+                    let pos = item.header.dataPosition + UInt64(number.width)
+                    blockPiece = try .sequence([.source(item.header.position..<pos),
+                        .bytes(integerBytes(UInt64(UInt16(bitPattern: newRelative)), width: 2)), .source((pos+2)..<item.end)])
+                } else { blockPiece = .source(item.range) }
+                if child.id == 0xA3 { children.append(blockPiece) }
+                else {
+                    children.append(try .master(child.id, child.children.compactMap { $0.id == 0xA1 ? blockPiece : try retained($0) }))
+                }
+                haveBlock = true
+            }
+        }
+        try flush()
+        return (clusters, cues)
+    }
+
+    func render() throws -> Piece {
+        var levels: [(UInt32, Piece)] = [(0x1549A966, try info())]
+        if let tracks = segment[0x1654AE6B] { levels.append((tracks.id, try trackTable(tracks))) }
+        for value in [UInt32(0x1941A469),0x1043A770,0x1254C367] {
+            for child in segment.children where child.id == value {
+                if let piece = try retained(child) { levels.append((value, piece)) }
+            }
+        }
+        let (clusters, generated) = try clusterPieces()
+        var cues = generated
+        if options.keepCues && !options.remux && originalScale == scale, let table = segment[0x1C53BB6B] {
+            let originals = segment.children.filter { $0.id == 0x1F43B675 }
+            let indexes = Dictionary(uniqueKeysWithValues: originals.enumerated().map { ($1.header.position - segment.header.dataPosition, $0) })
+            cues = try table.children.filter { $0.id == 0xBB }.flatMap { point -> [Cue] in
+                guard let time = try doc.unsigned(point[0xB3]) else { return [] }
+                return try point.children.filter { $0.id == 0xB7 }.compactMap { p in
+                    guard let pos = try doc.unsigned(p[0xF1]), let cluster = indexes[pos], let track = try doc.unsigned(p[0xF7]) else { return nil }
+                    return Cue(time: time, track: track, cluster: cluster)
+                }
+            }
+        }
+        if options.live { return try .master(segment.id, levels.map(\.1) + clusters, live: true) }
+        func cueTable(_ offsets: [UInt64]) throws -> Piece {
+            try checkedMaster(0x1C53BB6B, cues.map {
+                try .master(0xBB, [.value(0xB3, .unsigned($0.time)), .master(0xB7, [
+                    .value(0xF7, .unsigned($0.track)), .bytes(EBMLWriter.element(0xF1, integerBytes(offsets[$0.cluster], width: 8)))])])
+            })
+        }
+        func seekTable(_ entries: [(UInt32, UInt64)]) throws -> Piece {
+            try checkedMaster(0x114D9B74, entries.map { id, pos in
+                try .master(0x4DBB, [.value(0x53AB, .binary(integerBytes(UInt64(id), width: 4))),
+                    .bytes(EBMLWriter.element(0x53AC, integerBytes(pos, width: 8)))])
+            })
+        }
+        let zero = Array(repeating: UInt64(0), count: clusters.count)
+        if !cues.isEmpty { levels.append((0x1C53BB6B, try cueTable(zero))) }
+        let ids = levels.map(\.0) + (clusters.isEmpty ? [] : [0x1F43B675])
+        var position = try seekTable(ids.map { ($0, 0) }).length
+        var seeks: [(UInt32, UInt64)] = [], offsets: [UInt64] = []
+        for (id, item) in levels { seeks.append((id, position)); position += item.length }
+        if !clusters.isEmpty { seeks.append((0x1F43B675, position)) }
+        for cluster in clusters { offsets.append(position); position += cluster.length }
+        if !cues.isEmpty { levels[levels.count - 1].1 = try cueTable(offsets) }
+        return try .master(segment.id, [seekTable(seeks)] + levels.map(\.1) + clusters)
+    }
+}
+
+func clean(arguments: [String]) throws {
+    let options = try CleanOptions(arguments)
+    let input = URL(fileURLWithPath: options.paths[0])
+    let output = options.paths.count == 2 ? URL(fileURLWithPath: options.paths[1]) :
+        input.deletingLastPathComponent().appendingPathComponent("clean." + input.lastPathComponent)
+    guard input.resolvingSymlinksInPath().standardizedFileURL != output.resolvingSymlinksInPath().standardizedFileURL else {
+        throw WireError("Input and output must differ")
+    }
+    let source = try FileSource(input), doc = try MatroskaDocument(source)
+    guard let header = doc.roots.first, header.id == Schema.header,
+          let segment = doc.roots.first(where: { $0.id == 0x18538067 }) else { throw WireError("Missing EBML header or Segment") }
+    guard doc.roots.filter({ $0.id == 0x18538067 }).count == 1 else { throw WireError("Split concatenated segments with mkparts first") }
+    let writer = try SegmentWriter(doc, segment, header: header, options: options)
+    let head = try Piece.master(Schema.header, [.value(0x4282, .string(writer.webM ? "webm" : "matroska")),
+        .value(0x4287, .unsigned(UInt64(writer.version))), .value(0x4285, .unsigned(UInt64(min(writer.version, 2))))])
+    let result = try writer.render()
+    try writeFile(output) { file in
+        for piece in [head, result] { try piece.stream(from: source) { try file.write(contentsOf: $0) } }
+    }
+}

@@ -1,0 +1,80 @@
+import XCTest
+import Matroska2
+import ToolSupport
+import VorbisTiming
+
+final class MatroskaTests: XCTestCase {
+    private var fixture: URL { Bundle.module.url(forResource: "pcm", withExtension: "mka", subdirectory: "Fixtures")! }
+
+    func testLaces() throws {
+        for mode in Lacing.allCases {
+            let sizes = mode == .none ? [1] : (mode == .fixed ? [10,10,10] : [257,256,4,500,1,0])
+            let frames = sizes.enumerated().map { Data(repeating: UInt8($0.offset), count: $0.element) }
+            let block = Block(track: 128, timestamp: -32768, flags: 0x89, lacing: mode, frames: frames)
+            XCTAssertEqual(try Block(block.encoded()), block)
+        }
+        for bytes: [UInt8] in [[],[0],[0x81,0,0,4,1,1],[0x81,0,0,2,1,255]] {
+            XCTAssertThrowsError(try Block(Data(bytes)))
+        }
+    }
+
+    func testCompression() throws {
+        let bytes = Data((0..<16384).map { UInt8(truncatingIfNeeded: $0) })
+        let compressed = try ContentCompression.deflate(bytes)
+        XCTAssertEqual(try ContentCompression.zlib.decode(compressed), bytes)
+        XCTAssertThrowsError(try ContentCompression.zlib.decode(compressed, limit: 10))
+        let bz2 = try Data(contentsOf: Bundle.module.url(forResource: "frames", withExtension: "bz2", subdirectory: "Fixtures")!)
+        XCTAssertEqual(try ContentCompression.bzip2.decode(bz2), bytes)
+        XCTAssertThrowsError(try ContentCompression.bzip2.decode(bz2, limit: 5))
+        XCTAssertEqual(try ContentCompression.headerStripping.decode(Data([3]), settings: Data([1,2])), Data([1,2,3]))
+        let lzo = Data([21,1,2,3,4,0x4c,0,17,0,0])
+        XCTAssertEqual(try ContentCompression.lzo1x.decode(lzo), Data([1,2,3,4,1,2,3]))
+        XCTAssertThrowsError(try ContentCompression.lzo1x.decode(lzo.dropLast()))
+    }
+
+    func testSchemaAndIndex() throws {
+        XCTAssertGreaterThan(Matroska.schema.elements.count, 250)
+        XCTAssertEqual(Matroska.schema.elements[0xA3]?.parent, 0x1F43B675)
+        XCTAssertEqual(Matroska.schema.elements[0x2AD7B1]?.defaultValue, "1000000")
+        let doc = try MatroskaDocument(FileSource(fixture))
+        let segment = try XCTUnwrap(doc.roots.last)
+        XCTAssertEqual(try doc.tracks(in: segment).first?.codec, "A_PCM/INT/LIT")
+        XCTAssertEqual(try doc.block(XCTUnwrap(segment[0x1F43B675]?[0xA3])).frames, [Data(repeating: 0, count: 16)])
+        XCTAssertTrue(try doc.validate().filter { $0.severity == .error }.isEmpty)
+    }
+
+    func testCLI() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var out = "", err = ""
+        func run(_ name: String, _ args: [String]) -> Int32 {
+            out = ""; err = ""
+            return MatroskaCommand.run(name, arguments: args, stdout: { out += $0 }, stderr: { err += $0 })
+        }
+        XCTAssertEqual(run("mkvtree", ["--pos",fixture.path]), 0)
+        XCTAssertTrue(out.contains("TrackNumber: 1 at "))
+        let original = try Data(contentsOf: fixture)
+        let combined = directory.appendingPathComponent("both.mkv")
+        try (original + original).write(to: combined)
+        XCTAssertEqual(run("mkparts", ["--split",combined.path]), 0, err)
+        for i in 0..<2 {
+            XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent("both.\(i).mkv")),original)
+        }
+        for flags in [[], ["--remux"], ["--live"], ["--compalgo","0"], ["--timecodescale","500000"], ["--optimize"]] {
+            let result = directory.appendingPathComponent("output.mkv")
+            XCTAssertEqual(run("mkclean", ["--regression"] + flags + [fixture.path,result.path]), 0, err)
+            let bytes = try Data(contentsOf: result)
+            XCTAssertEqual(run("mkclean", ["--regression"] + flags + [fixture.path,result.path]), 0, err)
+            XCTAssertEqual(try Data(contentsOf: result), bytes)
+            XCTAssertEqual(run("mkvalidator", ["--no-warn",result.path]), 0, err)
+            let doc = try MatroskaDocument(MemorySource(bytes)), segment = try XCTUnwrap(doc.roots.last)
+            let track = try XCTUnwrap(doc.tracks(in: segment).first)
+            let blocks = segment.children.filter { $0.id == 0x1F43B675 }.flatMap(\.children).filter { $0.id == 0xA3 }
+            XCTAssertEqual(try blocks.map { try track.decode(doc.block($0).frames[0]) },
+                           (0..<4).map { Data(Array(repeating: [UInt8($0),0], count: 8).joined()) })
+        }
+        XCTAssertNotEqual(run("mkclean", [fixture.path, fixture.path]),0)
+        XCTAssertEqual(try Data(contentsOf: fixture),original)
+    }
+}

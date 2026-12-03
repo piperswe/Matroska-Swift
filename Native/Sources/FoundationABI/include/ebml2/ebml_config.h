@@ -1,0 +1,4 @@
+#define CONFIG_EBML_WRITING
+
+#define LIBEBML2_PROJECT_VERSION T("0.21.3")
+#define LIBEBML2_VERSION ((0 << 24) | (21 << 16) | 3)

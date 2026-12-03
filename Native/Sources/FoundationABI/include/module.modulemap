@@ -1,0 +1,4 @@
+module FoundationABI {
+    header "Bridge.h"
+    export *
+}
