@@ -1,0 +1,212 @@
+Sources/CoreCParser/StringTable.swift
+  s_24e7b9264e42f0::t_15fc6321d0c866 1-8
+Sources/CBZip2/crctable.c
+  s_24e7b9264e42f0::t_407f877747a45d 1-104
+Native/Sources/FoundationABI/include/corec/helpers/parser/strtab.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-22
+Native/Sources/FoundationABI/include/corec/helpers/parser/strtypes.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-24
+Sources/mkcleanreg/main.swift
+  s_24e7b9264e42f0::t_2335940fa17005 1-91
+Sources/CBZip2/bzlib_private.h
+  s_24e7b9264e42f0::t_407f877747a45d 1-509
+Sources/CBZip2/decompress.c
+  s_24e7b9264e42f0::t_407f877747a45d 1-652
+Sources/CBZip2/randtable.c
+  s_24e7b9264e42f0::t_407f877747a45d 1-84
+Native/Sources/FoundationABI/include/corec/node/node_internal.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-74
+Sources/mkclean/main.swift
+  s_24e7b9264e42f0::t_e36103b24f336a 1-4
+Sources/Matroska2/Block.swift
+  s_24e7b9264e42f0::t_97810f862f830a 1-102
+Sources/CZlib/module.modulemap
+  s_24e7b9264e42f0::t_9cbc555ee4cb87 1-5
+Sources/CBZip2/blocksort.c
+  s_24e7b9264e42f0::t_407f877747a45d 1-1094
+Native/Sources/FoundationABI/include/matroska2/matroska.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-151
+Licenses/BZip2.txt
+  s_24e7b9264e42f0::t_407f877747a45d 1-42
+Sources/ToolSupport/Usage.swift
+  s_24e7b9264e42f0::t_e36103b24f336a 1-6
+Sources/Matroska2/Document.swift
+  s_24e7b9264e42f0::t_11da03d72ac582 1-55
+Sources/Matroska2/Tracks.swift
+  s_24e7b9264e42f0::t_11da03d72ac582 1-63
+Native/Sources/FoundationABI/include/module.modulemap
+  s_24e7b9264e42f0::t_ef75f13a910a48 1-4
+Sources/LZOkay/LZO.swift
+  s_24e7b9264e42f0::t_97810f862f830a 1-72
+Sources/EBML2/Schema.swift
+  s_24e7b9264e42f0::t_8a6f73eaddc67f 2
+  s_24e7b9264e42f0::t_328640299a2a1d 1,3-64
+Sources/CBZip2/bzlib.c
+  s_24e7b9264e42f0::t_407f877747a45d 1-1572
+Sources/EBML2/Value.swift
+  s_24e7b9264e42f0::t_328640299a2a1d 1-60
+Sources/spectool/Transforms/ebmlschema2drupaltable.xsl
+  s_24e7b9264e42f0::t_9cbc555ee4cb87 1-334
+Sources/CoreC/CoreC.swift
+  s_24e7b9264e42f0::t_9cbc555ee4cb87 1-8
+Sources/ToolSupport/FileOutput.swift
+  s_24e7b9264e42f0::t_e36103b24f336a 1-15
+Sources/CBZip2/huffman.c
+  s_24e7b9264e42f0::t_407f877747a45d 1-205
+Sources/Matroska2/MatroskaSchema.swift
+  s_24e7b9264e42f0::t_97810f862f830a 1-21
+Native/Sources/FoundationABI/include/corec_config.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-10
+Native/Sources/FoundationABI/include/matroska2/matroska_sem.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-658
+Native/Sources/FoundationABI/include/corec/node/nodebase.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-595
+Sources/spectool/main.swift
+  s_24e7b9264e42f0::t_15fc6321d0c866 1-47
+Native/Sources/FoundationABI/include/corec/helper.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-72
+Sources/CoreCNode/Node.swift
+  s_24e7b9264e42f0::t_15fc6321d0c866 1-33
+Sources/ebmltree/main.swift
+  s_24e7b9264e42f0::t_e36103b24f336a 1-4
+Sources/CoreCArray/SortedArray.swift
+  s_24e7b9264e42f0::t_15fc6321d0c866 1-11
+Sources/ToolSupport/Clean.swift
+  s_24e7b9264e42f0::t_562c0a1c182b15 1-311
+Native/Sources/FoundationABI/include/corec/helpers/parser/parser.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-125
+Sources/CZlib/shim.h
+  s_24e7b9264e42f0::t_9cbc555ee4cb87 1
+Native/Sources/FoundationABI/include/corec/confhelper.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-50
+Sources/mkcleanreg/Resources/regression.mkc
+  s_24e7b9264e42f0::t_9cbc555ee4cb87 1-181
+Sources/VorbisTiming/VorbisTiming.swift
+  s_24e7b9264e42f0::t_5445856a167ca1 1-147
+Native/Sources/FoundationABI/include/corec/helpers/date/date.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-50
+Native/Sources/FoundationABI/include/corec/helpers/file/file.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-51
+Native/Sources/FoundationABI/include/corec/corec.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-36
+Sources/mkvtree/main.swift
+  s_24e7b9264e42f0::t_e36103b24f336a 1-4
+Sources/mkvalidator/main.swift
+  s_24e7b9264e42f0::t_e36103b24f336a 1-4
+Sources/ToolSupport/Tree.swift
+  s_24e7b9264e42f0::t_e36103b24f336a 1-59
+Native/Sources/FoundationABI/include/corec/node/nodetree.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-56
+LICENSE
+  s_24e7b9264e42f0::t_9cbc555ee4cb87 1-28
+Native/Sources/FoundationABI/include/corec/portab.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-311
+Package.swift
+  s_24e7b9264e42f0::t_9bc3cc7316bf2c 17
+  s_14dd86d5dcda7d::t_5f4b98f160fd11 1-3,7-9,12,28
+  s_24e7b9264e42f0::t_9cbc555ee4cb87 4-6,10-11,13-16,18-24,26-27
+  s_24e7b9264e42f0::t_b555b01df7a9f1 25
+Native/Sources/FoundationABI/include/matroska2/matroska_classes.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-46
+Sources/EBML2/Wire.swift
+  s_24e7b9264e42f0::t_328640299a2a1d 1-62
+Native/Sources/FoundationABI/EBMLSemantics.c
+  s_24e7b9264e42f0::t_ef75f13a910a48 1-88
+Sources/CoreCDate/CoreDate.swift
+  s_24e7b9264e42f0::t_15fc6321d0c866 1-7
+Native/Sources/FoundationABI/include/corec/err.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-53
+Sources/CBZip2/compress.c
+  s_24e7b9264e42f0::t_407f877747a45d 1-672
+Native/Sources/FoundationABI/include/matroska2/matroska_config.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-8
+Sources/CoreCFile/ByteSource.swift
+  s_24e7b9264e42f0::t_15fc6321d0c866 1-64
+Sources/CoreCString/Format.swift
+  s_24e7b9264e42f0::t_15fc6321d0c866 1-18
+Sources/Matroska2/SchemaRows.swift
+  s_24e7b9264e42f0::t_5445856a167ca1 1-264
+.gitignore
+  s_14dd86d5dcda7d::t_5f4b98f160fd11 1-3
+Native/Sources/FoundationABI/include/ebml2/ebml.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-245
+Native/Sources/FoundationABI/include/ebml2/ebml_classes.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-91
+Tests/Reference/ebml_matroska.xml
+  s_24e7b9264e42f0::t_15fc6321d0c866 1-1727
+Native/Sources/FoundationABI/include/ebml2/ebml_config.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-4
+Native/Package.swift
+  s_24e7b9264e42f0::t_ef75f13a910a48 1-13
+Native/Sources/FoundationABI/include/corec/helpers/charconvert/charconvert.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-82
+Native/Sources/FoundationABI/include/Bridge.h
+  s_24e7b9264e42f0::t_ef75f13a910a48 1-17
+Native/Sources/FoundationABI/MatroskaSemantics.c
+  s_24e7b9264e42f0::t_ef75f13a910a48 1-1248
+Sources/spectool/Transforms/schema_2_matroska_sem_c.xsl
+  s_24e7b9264e42f0::t_9cbc555ee4cb87 1-389
+Sources/Matroska2/ContentCompression.swift
+  s_24e7b9264e42f0::t_97810f862f830a 1-58
+Sources/ToolSupport/Commands.swift
+  s_24e7b9264e42f0::t_e36103b24f336a 1-77
+Sources/CoreCCharConvert/CharConvert.swift
+  s_24e7b9264e42f0::t_15fc6321d0c866 1-11
+Sources/mkparts/main.swift
+  s_24e7b9264e42f0::t_e36103b24f336a 1-4
+Native/Sources/FoundationABI/Bridge.c
+  s_24e7b9264e42f0::t_ef75f13a910a48 1-86
+Sources/spectool/Transforms/schema_2_matroska_sem_h.xsl
+  s_24e7b9264e42f0::t_9cbc555ee4cb87 1-479
+Native/Sources/FoundationABI/include/corec/memheap.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-64
+Native/Sources/FoundationABI/include/corec/node/node.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-32
+Sources/Matroska2/Validation.swift
+  s_24e7b9264e42f0::t_11da03d72ac582 1-57,59-73,75-76,78-117
+  s_24e7b9264e42f0::t_ae152a7847d245 58,74,77
+Sources/CoreCBare/CoreError.swift
+  s_24e7b9264e42f0::t_15fc6321d0c866 1-12
+Licenses/Schema.md
+  s_24e7b9264e42f0::t_0d0dbe92452561 1-189
+Sources/CBZip2/include/bzlib.h
+  s_24e7b9264e42f0::t_407f877747a45d 1-285
+Native/Sources/FoundationABI/include/corec/str/str.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-63
+Native/Sources/FoundationABI/include/corec/array/array.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-121
+Native/Sources/FoundationABI/include/corec/helpers/file/streams.h
+  s_24e7b9264e42f0::t_726cd460cea3bd 1-143
+Sources/EBML2/Reader.swift
+  s_24e7b9264e42f0::t_328640299a2a1d 1-75
+Tests/CoreCTests/CoreTests.swift
+  s_24e7b9264e42f0::t_92e1c6865a5a23 1-57
+Tests/EBML2Tests/WireTests.swift
+  s_24e7b9264e42f0::t_bc20dc68351f42 1-62
+Tests/Matroska2Tests/MatroskaTests.swift
+  s_24e7b9264e42f0::t_60f66d7c8773aa 1-80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bc133c7e9d8070986e5df418fb05b932f4517c88",
+  "prompts": {},
+  "sessions": {
+    "s_14dd86d5dcda7d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239cd-64f4-7a41-9028-2286ec877dcb",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    },
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
