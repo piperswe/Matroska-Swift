@@ -1,0 +1,41 @@
+Tests/Integration/native-client.c
+  s_24e7b9264e42f0::t_013c346fa8bdcd 1-31
+Tests/Integration/native.sh
+  s_24e7b9264e42f0::t_013c346fa8bdcd 1-17
+Native/Sources/FoundationABI/Bridge.c
+  s_24e7b9264e42f0::t_aaeea5acc997ab 2,88-155
+Native/Sources/FoundationABI/include/Bridge.h
+  s_b6d7c82804d32b::t_221c30e663a4e0 16-17
+Native/Sources/FoundationExports/Elements.swift
+  s_24e7b9264e42f0::t_6e4a45b3fecc07 1-191
+Native/Sources/FoundationExports/Nodes.swift
+  s_24e7b9264e42f0::t_714dc8b228787c 1-172
+Native/Sources/FoundationExports/Strings.swift
+  s_24e7b9264e42f0::t_f244fd1e05e7c6 1-26
+Native/Sources/FoundationExports/Wire.swift
+  s_b6d7c82804d32b::t_aad533d486c42c 1-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c251100f06e9f6caafd3263191b7bad26b6b1e88",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    },
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
