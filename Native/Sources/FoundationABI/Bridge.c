@@ -1,4 +1,5 @@
 #include "Bridge.h"
+#include <corec/node/node_internal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <pthread.h>
@@ -84,3 +85,71 @@ void ms_init_semantics(void) {
     pthread_once(&once,init_tables);
 }
 const ebml_context *MATROSKA_getContextStream(void) { return &MATROSKA_ContextStream; }
+
+// Public data layout sizes from Core-C, copyright 2008-2010 CoreCodec (BSD-3-Clause).
+static const uint16_t ParamSize[MAX_PARAMTYPE] =
+{
+    0,					//TYPE_NONE
+    sizeof(bool_t),		//TYPE_BOOLEAN
+    sizeof(int),		//TYPE_INT
+    sizeof(cc_fraction),//TYPE_FRACTION
+    MAXDATA,			//TYPE_STRING
+    sizeof(cc_rect),	//TYPE_RECT
+    sizeof(cc_point),	//TYPE_POINT
+    sizeof(rgbval_t),	//TYPE_RGB
+    sizeof(fourcc_t),	//TYPE_FOURCC
+    sizeof(filepos_t),	//TYPE_FILEPOS
+    sizeof(node*),		//TYPE_NODE
+    0,                  //TYPE_META
+    sizeof(pin),		//TYPE_PACKET
+    0,                  //TYPE_TICK
+    sizeof(nodenotify), //TYPE_NODENOTIFY
+    sizeof(void*),		//TYPE_PTR
+    MAXDATA,			//TYPE_BINARY
+    sizeof(notify),		//TYPE_NOTIFY
+    sizeof(int8_t),		//TYPE_INT8
+    sizeof(int16_t),	//TYPE_INT16
+    sizeof(int32_t),	//TYPE_INT32
+    sizeof(int64_t),	//TYPE_INT64
+    sizeof(nodefunc),	//TYPE_FUNC
+    sizeof(node*),      //TYPE_NODE_REF
+    sizeof(bool_t),     //TYPE_BOOL_BIT
+    sizeof(pin),        //TYPE_PIN
+    0,                  //TYPE_EVENT
+    MAXDATA,            //TYPE_EXPR
+    sizeof(cc_point16), //TYPE_POINT16
+    sizeof(int16_t)*4,  //TYPE_RECT16
+    sizeof(array),      //TYPE_ARRAY
+    MAXDATA,			//TYPE_EXPRSTRING
+    MAXDATA,			//TYPE_EXPRPARAM
+    sizeof(datetime_t), //TYPE_DATETIME
+    sizeof(int_fast32_t), //TYPE_DBNO
+    sizeof(cc_guid),    //TYPE_GUID
+    sizeof(int),        //TYPE_FIX16
+    0,                  //TYPE_LUA_REF
+    sizeof(notifyex),   //TYPE_NOTIFYEX
+    0,                  //TYPE_ENUM
+    sizeof(multi_enum_set), //TYPE_ENUM_MULTI_SET
+    sizeof(size_t),     //TYPE_SIZE
+};
+
+size_t NodeTypeSize(datatype type) { type &= TYPE_MASK; return type < MAX_PARAMTYPE ? ParamSize[type] : 0; }
+fourcc_t ms_context_class(void) { return NODECONTEXT_CLASS; }
+bool_t ms_is_part(fourcc_t id, fourcc_t base) {
+    if (!id) return 0;
+    if (id == base || base == NODE_CLASS) return 1;
+    switch(id) {
+        case NODE_CLASS: case NODECONTEXT_CLASS: return 0;
+        case NODETREE_CLASS: return 0;
+        case EBML_ELEMENT_CLASS: return base == NODETREE_CLASS;
+        case MATROSKA_CLUSTER_CLASS: case MATROSKA_CUEPOINT_CLASS: case MATROSKA_SEEKPOINT_CLASS:
+        case MATROSKA_TRACKENTRY_CLASS: case MATROSKA_BLOCKGROUP_CLASS: case MATROSKA_ATTACHMENT_CLASS:
+            return ms_is_part(EBML_MASTER_CLASS,base);
+        case EBML_BOOLEAN_CLASS: case EBML_DATE_CLASS: case EBML_SINTEGER_CLASS:
+            return ms_is_part(EBML_INTEGER_CLASS,base);
+        case EBML_UNISTRING_CLASS: return ms_is_part(EBML_STRING_CLASS,base);
+        case MATROSKA_BLOCK_CLASS: case MATROSKA_SEGMENTUID_CLASS: case MATROSKA_BIGBINARY_CLASS: case EBML_DUMMY_ID:
+            return ms_is_part(EBML_BINARY_CLASS,base);
+        default: return ms_is_part(EBML_ELEMENT_CLASS,base);
+    }
+}
