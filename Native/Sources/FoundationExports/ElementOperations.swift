@@ -137,6 +137,10 @@ func nativeSize(_ p: Raw?, _ defaults: bool_t, _ force: bool_t, _ profile: Int32
             sum = next
         }
         bytes = sum
+    case .binary where blockPointer(p) != nil:
+        guard let payload = try? serializedBlock(p),
+              payload.withUnsafeBytes({ setBinary(p,$0.baseAddress,$0.count) }) == 0 else { return -1 }
+        bytes = filepos_t(payload.count)
     case .binary: bytes = max(0, e.pointee.DataSize)
     default: bytes = max(filepos_t(nativeValue(p)?.bytes.count ?? 0), filepos_t(e.pointee.DefaultSize))
     }
@@ -157,8 +161,10 @@ func nativeCopy(_ source: ConstRaw?) -> Raw? {
             guard let clone = nativeCopy(child) else { releaseNode(dest); return nil }
             _ = appendChild(dest, clone)
         }
+    case .binary where blockPointer(Raw(mutating: source)) != nil:
+        guard copyNativeBlock(from: Raw(mutating: source), into: dest) else { releaseNode(dest); return nil }
     case .binary:
-        if let bytes = getBinary(source), original.DataSize > 0 {
+        if classID(source) != 0xEC, let bytes = getBinary(source), original.DataSize > 0 {
             guard setBinary(dest, bytes, Int(original.DataSize)) == 0 else { releaseNode(dest); return nil }
         }
     case .string, .utf8: _ = setString(dest, source.assumingMemoryBound(to: ebml_string.self).pointee.Buffer)
@@ -168,4 +174,41 @@ func nativeCopy(_ source: ConstRaw?) -> Raw? {
     element(dest)?.pointee.DataSize = original.DataSize
     element(dest)?.pointee.bValueIsSet = original.bValueIsSet
     return dest
+}
+
+@_cdecl("EBML_MasterSort")
+public func sortMaster(_ p: Raw?, _ compare: arraycmp?, _ cookie: ConstRaw?) {
+    let children = nativeChildren(p).sorted { left, right in
+        if let compare {
+            var a = left, b = right
+            return compare(cookie,&a,&b) < 0
+        }
+        return classID(left) == classID(right) && ms_element_compare(left,right) < 0
+    }
+    for item in children { _ = setParent(item,p,nil) }
+}
+
+@_cdecl("EBML_VoidReplaceWith")
+public func replaceVoid(_ hole: Raw?, _ replacement: Raw?, _ stream: Raw?, _ restore: bool_t, _ defaults: bool_t) -> filepos_t {
+    guard let hole, let replacement, let stream, classID(hole) == 0xEC, position(hole) >= 0,
+          nativeSize(replacement, defaults, 0, -1) >= 0 else { return -1 }
+    let span = nativeFullSize(hole,1), length = nativeFullSize(replacement,1)
+    guard length >= 0, span >= length, span - length != 1 else { return -1 }
+    let saved = ms_stream_seek(stream,0,SEEK_CUR)
+    guard saved >= 0, ms_stream_seek(stream,position(hole),SEEK_SET) == position(hole) else { return -1 }
+    defer { if restore != 0 { _ = ms_stream_seek(stream,saved,SEEK_SET) } }
+    guard renderNative(replacement, stream, defaults, 0, 1, -1, nil) == 0 else { return -1 }
+    let remaining = span - length
+    if remaining > 0 {
+        guard let pad = createElement(hole,EBML_getContextEbmlVoid(),0,-1) else { return -1 }
+        defer { releaseNode(pad) }
+        guard let width = (1...8).first(where: { width in
+            let payload = remaining - filepos_t(1 + width)
+            return payload >= 0 && UInt64(payload) < VInt.mask(width)
+        }) else { return -1 }
+        setSizeLength(pad, UInt8(width))
+        forceDataSize(pad, remaining - filepos_t(width + 1))
+        guard renderHead(pad,stream,0,nil) == 0 else { return -1 }
+    }
+    return span
 }

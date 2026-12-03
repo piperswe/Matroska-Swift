@@ -11,6 +11,13 @@ final class NodeStorage {
         let bytes: UnsafeMutableRawPointer
         let count: Int
     }
+    var encodedFrames: [Data]?
+    var pointer: Raw?
+    weak var readInfo: NodeStorage?
+    weak var writeInfo: NodeStorage?
+    weak var readTrack: NodeStorage?
+    weak var writeTrack: NodeStorage?
+    weak var linkedElement: NodeStorage?
     var properties: [dataid: Property] = [:]
     var value: UnsafeMutableRawPointer?
     var infinite = false
@@ -27,7 +34,9 @@ func storage(_ p: ConstRaw?) -> NodeStorage? {
 private func initialize(_ raw: Raw, context: UnsafeMutablePointer<nodecontext>, kind: UInt32) {
     let n = raw.assumingMemoryBound(to: node.self)
     ms_init_node(n, context, kind)
-    n.pointee.Data = Unmanaged.passRetained(NodeStorage()).toOpaque().assumingMemoryBound(to: nodedata.self)
+    let state = NodeStorage()
+    state.pointer = raw
+    n.pointee.Data = Unmanaged.passRetained(state).toOpaque().assumingMemoryBound(to: nodedata.self)
 }
 private func dispose(_ raw: Raw) {
     let n = raw.assumingMemoryBound(to: node.self)
@@ -83,6 +92,12 @@ public func releaseNode(_ raw: Raw?) {
     while let child = tree.pointee.Children {
         _ = setParent(Raw(child), nil, nil)
         releaseNode(Raw(child))
+    }
+    if let b = blockPointer(raw) {
+        arrayClear(&b.pointee.Data)
+        arrayClear(&b.pointee.SizeList)
+        arrayClear(&b.pointee.SizeListIn)
+        arrayClear(&b.pointee.Durations)
     }
     if isPart(raw, UInt32(MS_BINARY)) != 0 || ms_class(raw) == EBML_getContextEbmlCrc32().pointee.Class {
         arrayClear(&raw.assumingMemoryBound(to: ebml_binary.self).pointee.Data)

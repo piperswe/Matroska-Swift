@@ -3,7 +3,7 @@ import FoundationABI
 import Matroska2
 
 /// Uses the caller's stream virtual methods, including streams supplied by external clients.
-private struct Input: ByteSource {
+struct Input: ByteSource {
     let pointer: Raw
     let length: UInt64
     init(_ pointer: Raw) throws {
@@ -124,6 +124,25 @@ private func load(_ p: Raw, from source: Input, scope: Int32, dummy: bool_t, crc
             let header = try reader.header(at: UInt64(e.pointee.ElementPosition), before: source.length)
             let match = try reader.checksum(of: header, endingAt: pos, excluding: checksum)
             p.assumingMemoryBound(to: ebml_master.self).pointee.CheckSumStatus = match ? 2 : 1
+        }
+    case .binary where blockPointer(p) != nil:
+        var pos = start
+        var cache = Data(), index = 0
+        let header = try BlockLayout(payloadSize: Int(end - start)) {
+            if index == cache.count {
+                cache = try source.exactly(at: pos, count: Int(min(1024, end - pos)))
+                index = 0
+            }
+            defer { index += 1; pos += 1 }
+            return cache[index]
+        }
+        try installBlockHeader(p, header, filepos_t(start))
+        if scope == SCOPE_ALL_DATA {
+            guard readFrames(p, source.pointer, -1) == 0 else { throw CoreError.invalidData }
+        } else {
+            _ = releaseFrames(p, 1)
+            _ = ms_stream_seek(source.pointer, e.pointee.EndPosition, SEEK_SET)
+            return
         }
     case .binary where classID(p) == 0xEC: break
     case .binary where scope == SCOPE_PARTIAL_DATA && classID(p) == 0x465C: break

@@ -25,6 +25,7 @@ enum { MS_FILE = FILE_CLASS, MS_MEMORY = MEMSTREAM_CLASS, MS_STREAM = STREAM_CLA
        MS_BINARY = EBML_BINARY_CLASS, MS_FLOAT = EBML_FLOAT_CLASS, MS_STRING = EBML_STRING_CLASS, MS_DATE = EBML_DATE_CLASS };
 typedef struct { MEMHEAD_POINTER_HOLDER; } ms_array_header;
 enum { MS_ARRAY_PREFIX = offsetof(ms_array_header, data), MS_HEAP_PREFIX = offsetof(cc_memheap, data) };
+int ms_element_compare(void *, void *);
 filepos_t ms_stream_seek(void *, filepos_t, int);
 err_t ms_stream_read(void *, void *, size_t, size_t *);
 err_t ms_stream_write(void *, const void *, size_t, size_t *);

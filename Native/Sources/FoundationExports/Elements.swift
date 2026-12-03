@@ -21,6 +21,7 @@ func context(_ ptr: ConstRaw?) -> UnsafePointer<ebml_context>? { ptr?.assumingMe
 public func createElement(_ any: ConstRaw?, _ ctx: UnsafePointer<ebml_context>?, _ defaults: bool_t, _ profile: Int32) -> Raw? {
     guard let ctx, let ptr = nodeCreate(any,ctx.pointee.Class), let e = element(ptr) else { return nil }
     e.pointee.Context = ctx
+    blockPointer(ptr)?.pointee.GlobalTimestamp = invalidTime
     e.pointee.DataSize = -1
     e.pointee.ElementPosition = -1
     e.pointee.EndPosition = -1

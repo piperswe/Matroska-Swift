@@ -16,4 +16,6 @@ done
 "$work/client" "$root/Tests/Matroska2Tests/Fixtures/pcm.mka"
 "${compiler[@]}" "$root/Tests/Integration/native-arrays.c" -lMatroskaNative -o "$work/arrays"
 "$work/arrays"
-echo "All three upstream C drivers and both downstream clients passed."
+"${compiler[@]}" "$root/Tests/Integration/native-frames.c" -lMatroskaNative -o "$work/frames"
+"$work/frames" "$root/Tests/Matroska2Tests/Fixtures/pcm.mka"
+echo "All three upstream C drivers and all three downstream clients passed."

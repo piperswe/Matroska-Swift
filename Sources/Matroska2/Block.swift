@@ -2,6 +2,72 @@ import Foundation
 
 public enum Lacing: UInt8, Sendable, CaseIterable { case none, xiph, fixed, ebml }
 
+/// Parses only the block header. A caller can seek straight to any frame without reading its data.
+public struct BlockLayout: Equatable, Sendable {
+    public let track: UInt64
+    public let timestamp: Int16
+    public let flags: UInt8
+    public let lacing: Lacing
+    public let headerSize: Int
+    public let frameSizes: [Int]
+
+    public init(payloadSize: Int, nextByte: () throws -> UInt8) throws {
+        var cursor = 0
+        func byte() throws -> Int {
+            guard cursor < payloadSize else { throw WireError("Truncated block header") }
+            cursor += 1
+            return Int(try nextByte())
+        }
+        func vint() throws -> VInt {
+            let first = UInt8(try byte())
+            guard first != 0 else { throw WireError("Invalid block VINT") }
+            var bytes = Data([first])
+            for _ in 0..<first.leadingZeroBitCount { bytes.append(UInt8(try byte())) }
+            return try VInt(bytes)
+        }
+        track = try vint().value
+        guard track > 0 else { throw WireError("Invalid track number") }
+        timestamp = try Int16(bitPattern: UInt16(byte() << 8 | byte()))
+        flags = UInt8(try byte())
+        lacing = Lacing(rawValue: flags >> 1 & 3)!
+        let count = lacing == .none ? 1 : try byte() + 1
+        var sizes: [Int] = []
+        var total = 0
+        for index in 0..<(count - 1) {
+            let size: Int
+            switch lacing {
+            case .fixed:
+                guard (payloadSize - cursor).isMultiple(of: count) else { throw WireError("Uneven fixed lace") }
+                size = (payloadSize - cursor) / count
+            case .xiph:
+                var length = 0
+                while true {
+                    let part = try byte()
+                    guard length <= payloadSize - part else { throw WireError("Xiph lace exceeds block") }
+                    length += part
+                    if part != 255 { break }
+                }
+                size = length
+            case .ebml:
+                let field = try vint()
+                let previous = Int64(sizes.last ?? 0)
+                let (sum, overflow) = previous.addingReportingOverflow(field.signedValue)
+                guard !overflow, let length = Int(exactly: index == 0 ? Int64(field.value) : sum) else {
+                    throw WireError("Invalid EBML lace length")
+                }
+                size = length
+            case .none: throw WireError("Invalid lace count")
+            }
+            guard size >= 0, size <= payloadSize - cursor - total else { throw WireError("Lace exceeds block") }
+            sizes.append(size)
+            total += size
+        }
+        sizes.append(payloadSize - cursor - total)
+        frameSizes = sizes
+        headerSize = cursor
+    }
+}
+
 public struct Block: Equatable, Sendable {
     public var track: UInt64
     public var timestamp: Int16
@@ -16,59 +82,16 @@ public struct Block: Equatable, Sendable {
         self.frames = frames
     }
     public init(_ payload: Data) throws {
-        let data = Data(payload)
-        var cursor = 0
-        func byte() throws -> Int {
-            guard cursor < data.count else { throw WireError("Truncated block header") }
-            defer { cursor += 1 }
-            return Int(data[cursor])
+        var offset = payload.startIndex
+        let header = try BlockLayout(payloadSize: payload.count) {
+            defer { offset += 1 }
+            return payload[offset]
         }
-        func vint() throws -> VInt {
-            let value = try VInt(data[cursor...])
-            cursor += value.width
-            return value
-        }
-        let track = try vint().value
-        guard track > 0 else { throw WireError("Invalid track number") }
-        let timestamp = try Int16(bitPattern: UInt16(byte() << 8 | byte()))
-        let flags = UInt8(try byte())
-        let lacing = Lacing(rawValue: flags >> 1 & 3)!
-        let count = lacing == .none ? 1 : try byte() + 1
-        var sizes: [Int] = []
-        var total = 0
-        for index in 0..<(count - 1) {
-            let size: Int
-            switch lacing {
-            case .fixed:
-                guard (data.count - cursor).isMultiple(of: count) else { throw WireError("Uneven fixed lace") }
-                size = (data.count - cursor) / count
-            case .xiph:
-                var length = 0
-                while true {
-                    let part = try byte()
-                    guard length <= data.count - part else { throw WireError("Xiph lace exceeds block") }
-                    length += part
-                    if part != 255 { break }
-                }
-                size = length
-            case .ebml:
-                let field = try vint()
-                let previous = Int64(sizes.last ?? 0)
-                guard let length = Int(exactly: index == 0 ? Int64(field.value) : previous + field.signedValue) else {
-                    throw WireError("Invalid EBML lace length")
-                }
-                size = length
-            case .none: throw WireError("Invalid lace count")
-            }
-            guard size >= 0, size <= data.count - cursor - total else { throw WireError("Lace exceeds block") }
-            sizes.append(size)
-            total += size
-        }
-        sizes.append(data.count - cursor - total)
-        self.init(track: track, timestamp: timestamp, flags: flags, lacing: lacing, frames: sizes.map { length in
-            defer { cursor += length }
-            return data.subdata(in: cursor..<(cursor + length))
-        })
+        self.init(track: header.track, timestamp: header.timestamp, flags: header.flags, lacing: header.lacing,
+                  frames: header.frameSizes.map { size in
+                      defer { offset += size }
+                      return payload.subdata(in: offset..<(offset + size))
+                  })
     }
 
     public func preferredLacing() throws -> Lacing {

@@ -11,7 +11,10 @@ public struct AudioFrameTiming {
     }
 
     public func nanoseconds(for encoded: Data) throws -> Int64? {
-        let frame = try track.decode(encoded)
+        try nanoseconds(forDecodedFrame: track.decode(encoded))
+    }
+
+    public func nanoseconds(forDecodedFrame frame: Data) throws -> Int64? {
         let samples: Int, rate: Int
         if let vorbis {
             samples = try vorbis.foundationBlockSize(for: frame)

@@ -6,6 +6,12 @@ public struct Track: Sendable {
         public let order, scope: UInt64
         public let compression: ContentCompression?
         public let settings: Data
+        public init(order: UInt64, scope: UInt64, compression: ContentCompression?, settings: Data = Data()) {
+            self.order = order
+            self.scope = scope
+            self.compression = compression
+            self.settings = settings
+        }
     }
     public let number, uid, type: UInt64
     public let codec: String
@@ -13,6 +19,17 @@ public struct Track: Sendable {
     public let encodings: [Encoding]
     public let sampleRate: Double?
     public let defaultDuration: UInt64?
+    public init(number: UInt64, uid: UInt64, type: UInt64, codec: String, codecPrivate: Data = Data(),
+                encodings: [Encoding] = [], sampleRate: Double? = nil, defaultDuration: UInt64? = nil) {
+        self.number = number
+        self.uid = uid
+        self.type = type
+        self.codec = codec
+        self.codecPrivate = codecPrivate
+        self.encodings = encodings
+        self.sampleRate = sampleRate
+        self.defaultDuration = defaultDuration
+    }
     public func decode(_ bytes: Data, scope: UInt64 = 1, limit: Int = 64 << 20) throws -> Data {
         var result = bytes
         for encoding in encodings.reversed() where encoding.scope & scope != 0 {

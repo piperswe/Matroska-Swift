@@ -178,3 +178,5 @@ static const cc_memheap default_heap = {
     &default_heap, (size_t)1 << (sizeof(size_t) * 8 - 1)
 };
 const cc_memheap *MemHeap_GetDefault(void) { return &default_heap; }
+
+int ms_element_compare(void *a, void *b) { return EBML_ElementCmp(a, b); }

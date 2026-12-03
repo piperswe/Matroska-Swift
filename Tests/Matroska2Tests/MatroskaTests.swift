@@ -6,6 +6,20 @@ import VorbisTiming
 final class MatroskaTests: XCTestCase {
     private var fixture: URL { Bundle.module.url(forResource: "pcm", withExtension: "mka", subdirectory: "Fixtures")! }
 
+    func testBlockLayoutReadsOnlyHeaderForLargePartialInputs() throws {
+        let bytes: [UInt8] = [0x81, 0xff, 0xfe, 0x84, 0x03]
+        var cursor = 0
+        let layout = try BlockLayout(payloadSize: 4_000_005) {
+            guard cursor < bytes.count else { throw CoreError.endOfStream }
+            defer { cursor += 1 }
+            return bytes[cursor]
+        }
+        XCTAssertEqual(cursor, bytes.count)
+        XCTAssertEqual(layout.timestamp, -2)
+        XCTAssertEqual(layout.frameSizes, Array(repeating: 1_000_000, count: 4))
+        XCTAssertThrowsError(try BlockLayout(payloadSize: 4) { 0 })
+    }
+
     func testLaces() throws {
         for mode in Lacing.allCases {
             let sizes = mode == .none ? [1] : (mode == .fixed ? [10,10,10] : [257,256,4,500,1,0])
