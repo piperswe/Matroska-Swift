@@ -54,6 +54,7 @@ private func initialize(_ raw: Raw, context: UnsafeMutablePointer<nodecontext>, 
     let state = NodeStorage()
     state.pointer = raw
     state.nativeClass = descriptor
+    if descriptor?.derives(UInt32(MS_STREAM)) == true { state.streamState = NativeStream() }
     ManagedNodes.shared[raw] = state
 }
 private func dispose(_ raw: Raw) {
@@ -123,31 +124,28 @@ public func parserDone(_ ptr: Raw?) {
 
 @_cdecl("NodeCreate")
 public func nodeCreate(_ any: ConstRaw?, _ kind: UInt32) -> Raw? {
-    guard let ctx = ms_context(any), let cls = registry(any)?.find(kind),
+    guard let ctx = ms_context(any), let cls = registry(any)?.find(kind), cls.ptr.pointee.State == 1,
           Int32(cls.ptr.pointee.Flags) & CFLAG_ABSTRACT == 0 else { return nil }
     if let existing = registry(any)?.singletons[kind] { addRef(existing); return existing }
     guard let heap = ctx.pointee.NodeHeap, let raw = heap.pointee.Alloc(heap,cls.size) else { return nil }
     memset(raw,0,cls.size)
     initialize(raw,context:ctx,kind:kind,descriptor:cls)
     storage(raw)?.ownsAllocation = true
-    if cls.derives(UInt32(MS_STREAM)) { storage(raw)?.streamState = NativeStream() }
     guard constructFields(raw,cls) == 0 else { releaseNode(raw); return nil }
     return raw
 }
 @_cdecl("Node_Constructor")
 public func construct(_ any: Raw?, _ raw: Raw?, _ size: Int, _ kind: UInt32) -> err_t {
-    guard let raw, let ctx = ms_context(any), let cls = registry(any)?.find(kind), size == 0 || size >= cls.size else { return -4 }
-    memset(raw,0,cls.size)
+    guard let raw, let ctx = ms_context(any), let cls = registry(any)?.find(kind), cls.ptr.pointee.State == 1, size == 0 || size >= cls.size else { return -4 }
+    memset(raw, 0, size == 0 ? cls.size : size)
     initialize(raw,context:ctx,kind:kind,descriptor:cls)
     let code = constructFields(raw,cls)
     if code != 0 { destroyFields(raw); dispose(raw) }
+    else if Int32(cls.ptr.pointee.Flags) & CFLAG_SINGLETON != 0 {
+        registry(any)?.singletons[kind] = raw
+        addRef(raw)
+    }
     return code
-}
-@_cdecl("Node_Destructor")
-public func destruct(_ raw: Raw?) {
-    guard let raw else { return }
-    destroyFields(raw)
-    dispose(raw)
 }
 @_cdecl("Node_AddRef")
 public func addRef(_ raw: Raw?) { raw?.assumingMemoryBound(to: node.self).pointee.RefCount += 1 }
@@ -158,13 +156,25 @@ public func nodeDelete(_ raw: Raw?) { releaseNode(raw) }
 @_cdecl("Node_Release")
 public func releaseNode(_ raw: Raw?) {
     guard let raw else { return }
-    let tree = raw.assumingMemoryBound(to: nodetree.self)
-    tree.pointee.Base.RefCount -= 1
-    if tree.pointee.Base.RefCount != 0 { return }
+    let node = raw.assumingMemoryBound(to: node.self)
+    node.pointee.RefCount -= 1
+    if node.pointee.RefCount != 0 { return }
     let cls = storage(raw)?.nativeClass, heap = ms_context(raw)?.pointee.NodeHeap
     let owned = storage(raw)?.ownsAllocation == true
+    destruct(raw)
+    if owned, let heap, let cls { heap.pointee.Free(heap, raw, cls.size) }
+}
+
+@_cdecl("Node_Destructor")
+public func destruct(_ raw: Raw?) {
+    guard let raw, storage(raw) != nil else { return }
+    if let cls = storage(raw)?.nativeClass, let classes = registry(raw), classes.singletons[cls.id] == raw {
+        classes.singletons[cls.id] = nil
+    }
     _ = notifyNode(raw,dataid(NODE_DELETING))
+    destroyFields(raw)
     if isPart(raw,UInt32(MS_TREE)) != 0 {
+        let tree = raw.assumingMemoryBound(to: nodetree.self)
         _ = setParent(raw, nil, nil)
         while let child = tree.pointee.Children {
             _ = setParent(Raw(child), nil, nil)
@@ -180,9 +190,7 @@ public func releaseNode(_ raw: Raw?) {
     if isPart(raw, UInt32(MS_BINARY)) != 0 || ms_class(raw) == EBML_getContextEbmlCrc32().pointee.Class {
         arrayClear(&raw.assumingMemoryBound(to: ebml_binary.self).pointee.Data)
     }
-    destroyFields(raw)
     dispose(raw)
-    if owned, let heap, let cls { heap.pointee.Free(heap,raw,cls.size) }
 }
 
 @_cdecl("ms_set_parent")

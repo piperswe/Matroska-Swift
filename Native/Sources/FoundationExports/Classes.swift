@@ -25,57 +25,80 @@ private func metadata(_ meta: MetaRow?) -> [nodemeta] {
 }
 final class NativeClass {
     let id: UInt32
-    let ptr: UnsafeMutablePointer<nodeclass>
-    let vmt: Raw
-    let size: Int
-    let parent: NativeClass?
+    private(set) var ptr: UnsafeMutablePointer<nodeclass>
+    var vmt: Raw { Raw(ptr) + Int(MS_VMT_OFFSET) }
+    private(set) var size: Int
+    private(set) var parent: NativeClass?
     let rows: [nodemeta]
     var hierarchy: [NativeClass] { (parent?.hierarchy ?? []) + [self] }
+    private func setting(_ key: Int32) -> UInt? {
+        rows.first { $0.Meta == key && $0.Id == 0 }?.Data
+    }
+
     init?(id: UInt32, parent: NativeClass?, module: Raw, ctx: UnsafeMutablePointer<nodecontext>,
-          meta: MetaRow?, builtin: Bool) {
+          meta: MetaRow?, builtin: Bool, parentID: UInt32? = nil) {
         self.id = id
-        self.parent = parent
+        self.parent = nil
         rows = metadata(meta)
-        func setting(_ n: Int32) -> UInt? { metadata(meta).first { $0.Meta == n && $0.Id == 0 }?.Data }
-        let sizeIn = setting(META_CLASS_SIZE)
-        size = builtin ? ms_class_size(id) : (sizeIn.flatMap(Int.init(exactly:)) ?? parent?.size ?? MemoryLayout<node>.size)
-        let width = builtin ? ms_vmt_size(id) : max(setting(META_CLASS_VMT_SIZE).flatMap(Int.init(exactly:)) ?? 0,
-                                                        parent?.ptr.pointee.VMTSize ?? MemoryLayout<node_vmt>.size)
-        guard size >= MemoryLayout<node>.size, width >= MemoryLayout<node_vmt>.size, width <= Int.max - Int(MS_VMT_OFFSET),
-              let buffer = calloc(1,Int(MS_VMT_OFFSET)+width) else { return nil }
-        ptr = buffer.assumingMemoryBound(to:nodeclass.self)
-        vmt = buffer + Int(MS_VMT_OFFSET)
+        let requested = rows.first { $0.Meta == META_CLASS_VMT_SIZE }?.Data
+        let width = builtin ? ms_vmt_size(id) : max(requested.flatMap(Int.init(exactly:)) ?? 0,
+                                                     parent?.ptr.pointee.VMTSize ?? MemoryLayout<node_vmt>.size)
+        guard width >= MemoryLayout<node_vmt>.size, width <= Int.max - Int(MS_VMT_OFFSET),
+              let buffer = calloc(1, Int(MS_VMT_OFFSET) + width) else { return nil }
+        ptr = buffer.assumingMemoryBound(to: nodeclass.self)
+        size = builtin ? ms_class_size(id) : MemoryLayout<node>.size
         ptr.pointee.Meta = meta
-        ptr.pointee.Module = module.assumingMemoryBound(to:nodemodule.self)
-        ptr.pointee.ParentClass = parent.map { UnsafePointer($0.ptr) }
-        ptr.pointee.ParentId = parent?.id ?? 0
-        ptr.pointee.State = 2
-        ptr.pointee.Flags = UInt8(truncatingIfNeeded:setting(META_CLASS_FLAGS) ?? 0)
-        ptr.pointee.Priority = Int16(truncatingIfNeeded:Int(truncatingIfNeeded:setting(META_CLASS_PRIORITY) ?? UInt(PRI_DEFAULT))-Int(PRI_DEFAULT))
+        ptr.pointee.Module = module.assumingMemoryBound(to: nodemodule.self)
+        ptr.pointee.ParentId = parentID ?? parent?.id ?? 0
         ptr.pointee.VMTSize = width
+        vmt.assumingMemoryBound(to: node_vmt.self).pointee.ClassId = id
         if builtin {
-            var n = node()
-            ms_init_node(&n,ctx,id)
-            guard let source = n.VMT else { free(buffer); return nil }
-            memcpy(vmt,source,width)
-            ms_done_node(&n)
-        } else if let parent {
-            memcpy(vmt,parent.vmt,min(width,parent.ptr.pointee.VMTSize))
+            var nodeHeader = node()
+            ms_init_node(&nodeHeader, ctx, id)
+            guard let source = nodeHeader.VMT else { return nil }
+            memcpy(vmt, source, width)
+            ms_done_node(&nodeHeader)
         }
-        let table = vmt.assumingMemoryBound(to:node_vmt.self)
-        table.pointee.Context = ctx
-        table.pointee.ClassId = id
-        for row in rows where Int32(row.Meta) & META_MODE_MASK == META_MODE_VMT {
-            copyConstant(row,into:vmt,size:width)
-        }
-        if let hook = setting(META_CLASS_VMT_CREATE), hook != 0 {
-            _ = unsafeBitCast(hook,to:VMTHook.self)(id,vmt)
+        if builtin || parent?.ptr.pointee.State == 1 || ptr.pointee.ParentId == 0 {
+            activate(parent: parent, context: ctx, builtin: builtin)
         }
     }
+
+    func activate(parent: NativeClass?, context: UnsafeMutablePointer<nodecontext>, builtin: Bool = false) {
+        guard ptr.pointee.State == 0 else { return }
+        self.parent = parent
+        ptr.pointee.ParentClass = parent.map { UnsafePointer($0.ptr) }
+        if !builtin {
+            size = setting(META_CLASS_SIZE).flatMap(Int.init(exactly:)) ?? parent?.size ?? MemoryLayout<node>.size
+            guard size >= (parent?.size ?? MemoryLayout<node>.size) else { ptr.pointee.State = -2; return }
+            if let parent {
+                let inheritedWidth = parent.ptr.pointee.VMTSize
+                if inheritedWidth > ptr.pointee.VMTSize {
+                    guard let larger = realloc(ptr, Int(MS_VMT_OFFSET) + inheritedWidth) else { ptr.pointee.State = -2; return }
+                    ptr = larger.assumingMemoryBound(to: nodeclass.self)
+                    ptr.pointee.VMTSize = inheritedWidth
+                }
+                memcpy(vmt, parent.vmt, inheritedWidth)
+            }
+        }
+        let table = vmt.assumingMemoryBound(to: node_vmt.self)
+        table.pointee.Context = context
+        table.pointee.ClassId = id
+        ptr.pointee.State = 1
+        ptr.pointee.Flags = UInt8(truncatingIfNeeded: setting(META_CLASS_FLAGS) ?? 0)
+        ptr.pointee.Priority = Int16(truncatingIfNeeded: Int(truncatingIfNeeded: setting(META_CLASS_PRIORITY) ?? UInt(PRI_DEFAULT)) &- Int(PRI_DEFAULT))
+        for row in rows where Int32(row.Meta) & META_MODE_MASK == META_MODE_VMT {
+            copyConstant(row, into: vmt, size: ptr.pointee.VMTSize)
+        }
+        if let hook = setting(META_CLASS_VMT_CREATE), hook != 0, unsafeBitCast(hook, to: VMTHook.self)(id, vmt) != 0 {
+            ptr.pointee.State = -2
+        }
+    }
+
     deinit {
-        if let hook = rows.first(where: { $0.Meta == META_CLASS_VMT_DELETE }), hook.Data != 0 {
+        if ptr.pointee.State != 0, let hook = setting(META_CLASS_VMT_DELETE), hook != 0 {
             typealias End = @convention(c) (UInt32, Raw?) -> Void
-            unsafeBitCast(hook.Data,to:End.self)(id,vmt)
+            unsafeBitCast(hook, to: End.self)(id, vmt)
         }
         free(ptr)
     }
@@ -110,8 +133,25 @@ final class ClassRegistry {
             }
         }
     }
+    func activateWaitingClasses() -> [NativeClass] {
+        var activated: [NativeClass] = []
+        var changed: Bool
+        repeat {
+            changed = false
+            for cls in classes.values.flatMap({ $0 }) where cls.ptr.pointee.State == 0 {
+                let module = cls.ptr.pointee.Module.map(Raw.init)
+                if let parent = find(cls.ptr.pointee.ParentId, module: module), parent.ptr.pointee.State == 1 {
+                    cls.activate(parent: parent, context: context)
+                    if cls.ptr.pointee.State == 1 { activated.append(cls) }
+                    changed = true
+                }
+            }
+        } while changed
+        return activated
+    }
+
     func find(_ kind: UInt32, module: Raw? = nil) -> NativeClass? {
-        let entries = classes[kind] ?? []
+        let entries = (classes[kind] ?? []).filter { $0.ptr.pointee.State >= 0 }
         return entries.first(where: { $0.ptr.pointee.Module.map(Raw.init) == module }) ?? entries.max { $0.ptr.pointee.Priority < $1.ptr.pointee.Priority }
     }
 }
@@ -124,14 +164,19 @@ public func registerClass(_ module: Raw?, _ start: MetaRow?) {
         let first = row+1
         var end = first
         while end.pointee.Meta != META_CLASS_PARENT_ID { end += 1 }
-        let parent = registry.find(UInt32(truncatingIfNeeded:end.pointee.Data),module:module)
+        let parentID = UInt32(truncatingIfNeeded: end.pointee.Data)
+        let parent = registry.find(parentID, module: module)
         var id = UInt32(truncatingIfNeeded:row.pointee.Data)
         if id == 0 { ctx.pointee.DynamicClass &+= 1; id = ctx.pointee.DynamicClass }
-        if registry.classes[id]?.contains(where: { $0.ptr.pointee.Meta == first }) != true,
-           let parent, let c = NativeClass(id:id,parent:parent,module:module,ctx:ctx,meta:first,builtin:false) {
+        if registry.classes[id]?.contains(where: { $0.ptr.pointee.Module.map(Raw.init) == module }) != true,
+           let c = NativeClass(id: id, parent: parent, module: module, ctx: ctx, meta: first, builtin: false, parentID: parentID) {
             registry.classes[id,default:[]].append(c)
-            if Int32(c.ptr.pointee.Flags) & CFLAG_SINGLETON != 0, registry.singletons[id] == nil,
-               let obj = nodeCreate(module,id) { registry.singletons[id] = obj }
+            let waiting = registry.activateWaitingClasses()
+            for cls in [c] + waiting where cls.ptr.pointee.State == 1 {
+                let flags = Int32(cls.ptr.pointee.Flags)
+                if flags & (CFLAG_SINGLETON | CFLAG_OWN_MEMORY) == CFLAG_SINGLETON, registry.singletons[cls.id] == nil,
+                   let obj = nodeCreate(module, cls.id) { registry.singletons[cls.id] = obj }
+            }
         }
         header = end.pointee.Id == 0 ? nil : end+1
     }
@@ -183,7 +228,7 @@ public func enumRated(_ p: Raw?, _ out: UnsafeMutablePointer<array>?, _ base: UI
     arrayInit(out,nil)
     let classes = registry(p)?.classes.values.flatMap { $0 } ?? []
     let ranked = classes.compactMap { c -> (Int32,Int16,UInt32)? in
-        guard c.derives(base), Int32(c.ptr.pointee.Flags) & CFLAG_ABSTRACT == 0 else { return nil }
+        guard c.ptr.pointee.State == 1, c.derives(base), Int32(c.ptr.pointee.Flags) & CFLAG_ABSTRACT == 0 else { return nil }
         let rating = filter?(cookie,c.ptr) ?? 1
         return rating > 0 ? (rating,c.ptr.pointee.Priority,c.id) : nil
     }.sorted { a,b in a.0 != b.0 ? a.0 > b.0 : a.1 != b.1 ? a.1 > b.1 : a.2 < b.2 }

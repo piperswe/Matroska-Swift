@@ -4,10 +4,16 @@
 #include <corec/helpers/parser/parser.h>
 
 #define TEST_CLASS FOURCC('T','E','S','T')
+#define CHILD_CLASS FOURCC('C','H','L','D')
 #define LEVEL 0x130
 #define NAME  0x131
 typedef struct { nodetree base; int level; } test_node;
-static int created, deleted, changed, notices, collections;
+static int created, deleted, changed, notices, collections, deleting;
+static err_t will_delete(void *cookie, nodeevt *evt) {
+    assert(cookie == &deleting && evt->Id == NODE_DELETING);
+    ++deleting;
+    return ERR_NONE;
+}
 static err_t create(void *p) { ++created; return ERR_NONE; }
 static void destroy(void *p) { ++deleted; }
 static err_t update(void *p, dataid id) { ++changed; return ERR_NONE; }
@@ -35,10 +41,16 @@ META_PARAM(TYPE,NAME,TYPE_STRING)
 META_DYNAMIC(TYPE_STRING,NAME)
 META_END(NODETREE_CLASS)
 
+META_START(Child_Class,CHILD_CLASS)
+META_END(TEST_CLASS)
+
 int main(void) {
     nodecontext ctx;
     NodeContext_Init(&ctx,NULL,NULL,NULL);
+    NodeRegisterClassEx(&ctx.Base,Child_Class);
+    assert(NodeContext_FindClass(&ctx, CHILD_CLASS));
     NodeRegisterClassEx(&ctx.Base,Test_Class);
+    assert(NodeIsClass(&ctx, CHILD_CLASS, TEST_CLASS));
     const nodeclass *cls = NodeContext_FindClass(&ctx, TEST_CLASS);
     assert(cls && NodeClass_Parent(cls) == NODETREE_CLASS);
     assert(NodeClass_Meta(cls,LEVEL,META_PARAM_TYPE) == TYPE_INT);
@@ -69,13 +81,15 @@ int main(void) {
     assert(Node_Constructor(&ctx,(node *)&owned,sizeof(owned),TEST_CLASS) == ERR_NONE);
     Node_Copy((node *)&owned,(node *)item,NULL);
     assert(owned.level == 27 && !strcmp(Node_GetDataStr((node *)&owned,NAME),value));
+    assert(NodeTree_CreateChild(&owned, "nested", CHILD_CLASS, NULL));
+    Node_AddNotify((node *)&owned, NODE_DELETING, will_delete, &deleting);
     Node_Destructor((node *)&owned);
-    assert(deleted == 1);
+    assert(deleting == 1 && deleted == 2);
     Mem_AddCollector(&ctx,collect,&collections);
     assert(NodeHibernate(&ctx) && collections == 1);
     Mem_RemoveCollector(&ctx,collect,&collections);
     NodeDelete(root);
-    assert(created == 2 && deleted == 2);
+    assert(created == 3 && deleted == 3);
     NodeContext_Done(&ctx);
     return 0;
 }
