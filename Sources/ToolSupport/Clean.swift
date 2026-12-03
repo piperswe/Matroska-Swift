@@ -149,16 +149,31 @@ private struct SegmentWriter {
         scale = options.scale ?? defaultScale
         guard originalScale > 0, scale > 0 else { throw WireError("Zero timestamp scale") }
         let docType = try doc.text(header[0x4282])
-        webM = options.profile.map { $0 == 4 } ?? (docType == "webm")
-        if webM {
-            tracks = inputTracks.filter { track in
-                let codec = track.codec.uppercased()
-                let supported = (track.type == 1 && ["V_VP8", "V_VP9"].contains(codec)) ||
-                    (track.type == 2 && ["A_VORBIS", "A_OPUS"].contains(codec))
-                if !supported { diagnostic("Wrong codec '\(track.codec)' for profile 'webm' removing track \(track.number)\r\n") }
-                return supported
+        let outputIsWebM = options.profile.map { $0 == 4 } ?? (docType == "webm")
+        webM = outputIsWebM
+        let entries = (segment[0x1654AE6B]?.children ?? []).filter { $0.id == 0xAE }
+        tracks = try zip(inputTracks, entries).compactMap { track, entry in
+            if let video = entry[0xE0] {
+                let width = try doc.unsigned(video[0xB0], default: 0)!, height = try doc.unsigned(video[0xBA], default: 0)!
+                let label = "The track \(track.number) at \(entry.header.position)"
+                if width == 0 || height == 0 {
+                    diagnostic("\(label) has invalid pixel dimensions \(width)x\(height)!\r\n")
+                    return nil
+                }
+                if try doc.unsigned(video[0x54B2], default: 0) == 0 {
+                    if try doc.unsigned(video[0x54B0]) == 0 {
+                        diagnostic("\(label) has invalid display width 0!\r\n")
+                        return nil
+                    }
+                    if try doc.unsigned(video[0x54BA]) == 0 { return nil }
+                }
             }
-        } else { tracks = inputTracks }
+            if outputIsWebM && !Track.supportsWebM(type: track.type, codec: track.codec) {
+                diagnostic("Wrong codec '\(track.codec)' for profile 'webm' removing track \(track.number)\r\n")
+                return nil
+            }
+            return track
+        }
         if segment[0x1654AE6B] != nil && tracks.isEmpty {
             throw CleanerFailure(code: -19, message: "No Tracks left to use!")
         }
@@ -242,18 +257,20 @@ private struct SegmentWriter {
             }
         }
         if definition.kind == .master {
-            var children = node.children
-            if node.id == 0xE0, try doc.unsigned(node[0x54B2], default: 0) == 0 {
-                let width = try doc.unsigned(node[0xB0]), height = try doc.unsigned(node[0xBA])
-                if try doc.unsigned(node[0x54B0], default: width) == width,
-                   try doc.unsigned(node[0x54BA], default: height) == height {
-                    children.removeAll { $0.id == 0x54B0 || $0.id == 0x54BA }
+            if node.id == 0xE0 {
+                let dimensions = try VideoDimensions(node, document: doc)
+                var children = try node.children.compactMap { child -> Piece? in
+                    if dimensions.removed.contains(child.id) || (stereo && child.id == 0x53B8) { return nil }
+                    if let value = dimensions.values[child.id] { return try .value(child.id, .unsigned(value)) }
+                    return try retained(child)
                 }
+                for id: UInt32 in [0x54B0, 0x54BA, 0x54B2] where node[id] == nil {
+                    if let value = dimensions.values[id] { children.append(try .value(id, .unsigned(value))) }
+                }
+                if stereo { children.append(try .value(0x53B8, .unsigned(13))) }
+                return try .master(node.id, children)
             }
-            if node.id == 0xE0 && stereo {
-                return try .master(node.id, children.filter { $0.id != 0x53B8 }.compactMap { try retained($0) } + [.value(0x53B8, .unsigned(13))])
-            }
-            return try .master(node.id, children.compactMap { try retained($0) })
+            return try .master(node.id, node.children.compactMap { try retained($0) })
         }
         if originalScale != scale {
             if node.id == 0x9B {
@@ -302,6 +319,8 @@ private struct SegmentWriter {
         return try checkedMaster(0x1549A966, children)
     }
     func trackTable(_ table: IndexedElement, laced: Set<UInt64>) throws -> Piece {
+        let attachmentIDs = options.live ? [] : Set(try (segment[0x1941A469]?.children ?? [])
+            .filter { $0.id == 0x61A7 }.compactMap { try doc.unsigned($0[0x46AE]) })
         let entries: [Piece] = try table.children.filter { $0.id == 0xAE }.compactMap { entry in
             guard let number = try doc.unsigned(entry[0xD7]) else {
                 throw WireError("Invalid track entry", at: entry.header.position)
@@ -321,6 +340,7 @@ private struct SegmentWriter {
             let leading: [UInt32] = [0xD7, 0x83, 0x86]
             let ordered = leading.compactMap { entry[$0] } + entry.children.filter { !leading.contains($0.id) }
             var children = try ordered.compactMap { node -> Piece? in
+                if node.id == 0x7446, let uid = try doc.unsigned(node), !attachmentIDs.contains(uid) { return nil }
                 if node.id == 0x9C { return laced.contains(number) ? nil : try .value(0x9C, .unsigned(0)) }
                 if encoding != nil {
                     if node.id == 0x6D80 { return nil }

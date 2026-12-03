@@ -4,7 +4,7 @@ import ToolSupport
 import XCTest
 
 final class TrackRewriteTests: XCTestCase {
-    private func writeVideo(_ url: URL) throws -> [Data] {
+    private func writeVideo(_ url: URL, width: UInt64 = 16, height: UInt64 = 16, settings: [Data] = []) throws -> [Data] {
         func master(_ id: UInt32, _ children: [Data]) throws -> Data {
             try EBMLWriter.element(id, children.reduce(into: Data()) { $0.append($1) })
         }
@@ -12,7 +12,7 @@ final class TrackRewriteTests: XCTestCase {
             EBMLWriter.value(0x4287, .unsigned(3)), EBMLWriter.value(0x4285, .unsigned(3))])
         let info = try master(0x1549A966, [EBMLWriter.value(0x4D80, .string("fixture")),
                                          EBMLWriter.value(0x5741, .string("writer"))])
-        let video = try master(0xE0, [EBMLWriter.value(0xB0, .unsigned(16)), EBMLWriter.value(0xBA, .unsigned(16))])
+        let video = try master(0xE0, [EBMLWriter.value(0xB0, .unsigned(width)), EBMLWriter.value(0xBA, .unsigned(height))] + settings)
         let tracks = try master(0x1654AE6B, [master(0xAE, [EBMLWriter.value(0xD7, .unsigned(1)),
             EBMLWriter.value(0x73C5, .unsigned(1)), EBMLWriter.value(0x83, .unsigned(1)),
             EBMLWriter.value(0x86, .string("V_VP8")), video])])
@@ -24,6 +24,31 @@ final class TrackRewriteTests: XCTestCase {
         let cluster = try master(0x1F43B675, [EBMLWriter.value(0xE7, .unsigned(0))] + blocks)
         try (header + master(0x18538067, [info, tracks, cluster])).write(to: url)
         return frames
+    }
+
+    func testRepairDisplayAspectAndCrop() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let input = dir.appendingPathComponent("input.mkv"), output = dir.appendingPathComponent("output.mkv")
+        for (x, y, expectedWidth, expectedHeight, expectedUnit): (UInt64, UInt64, UInt64?, UInt64?, UInt64?) in [
+            (16, 9, 1024, nil, nil), (19, 11, 19, 11, 3), (720, 576, nil, nil, nil)
+        ] {
+            let settings = try [EBMLWriter.value(0x54B0, .unsigned(x)), EBMLWriter.value(0x54BA, .unsigned(y)),
+                                EBMLWriter.value(0x54CC, .unsigned(2000))]
+            _ = try writeVideo(input, width: 720, height: 576, settings: settings)
+            let original = try MatroskaDocument(FileSource(input))
+            let before = try original.validate()
+            XCTAssertTrue(before.contains { $0.code == 0xE6 })
+            XCTAssertEqual(MatroskaCommand.run("mkclean", arguments: ["--regression", input.path, output.path]), 0)
+            let document = try MatroskaDocument(FileSource(output))
+            let video = try XCTUnwrap(document.roots.last?[0x1654AE6B]?[0xAE]?[0xE0])
+            XCTAssertEqual(try document.unsigned(video[0x54B0]), expectedWidth)
+            XCTAssertEqual(try document.unsigned(video[0x54BA]), expectedHeight)
+            XCTAssertEqual(try document.unsigned(video[0x54B2]), expectedUnit)
+            XCTAssertNil(video[0x54CC])
+            XCTAssertFalse(try document.validate().contains { $0.severity == .error })
+        }
     }
 
     func testCommonHeadersAndPairedEyesRoundTrip() throws {

@@ -89,11 +89,12 @@ extension MatroskaDocument {
                 for entry in trackEntries {
                     if let n = try unsigned(entry[0xD7]) {
                         numbers.insert(n)
-                        if try unsigned(entry[0x83]) == 1 { video.insert(n) }
+                        if try unsigned(entry[0x83]) == 1 {
+                            video.insert(n)
+                            try validateVideo(entry, number: n, webM: type == "webm", report: report)
+                        }
                         if try unsigned(entry[0x9C], default: 1) == 0 { unlaced.insert(n) }
                     }
-                    if try unsigned(entry[0x83]) == 1 && entry[0xE0] == nil { try report(0xE0, "Video track is missing a Video element") }
-                    if try unsigned(entry[0x83]) == 2 && entry[0xE1] == nil { try report(0x309, "Audio track has no audio settings") }
                 }
                 try validateSeekHeads(in: segment, report: report)
                 if !options.live && segment[0x114D9B74] == nil { try report(0x801, "The segment has no SeekHead section", .warning) }
@@ -190,6 +191,10 @@ extension MatroskaDocument {
                 if !options.live && clusters.count > 1 && segment[0x1C53BB6B] == nil {
                     try report(0x800, "The segment has Clusters but no Cues section (bad for seeking)", .warning)
                 }
+                let attachmentIDs = try segment[0x1941A469].map { section in
+                    Set(try section.children.filter { $0.id == 0x61A7 }.compactMap { try unsigned($0[0x46AE]) })
+                }
+                for entry in trackEntries { try validateTrack(entry, webM: type == "webm", attachmentIDs: attachmentIDs, report: report) }
                 for n in numbers.subtracting(seen).sorted() { try report(0xB8, "Track #\(n) is defined but has no frame", .warning) }
             }
             if voidBytes > 4096 { try report(0xD0, "There are \(voidBytes) bytes of void data\r\n", .warning) }
