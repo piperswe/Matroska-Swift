@@ -1,0 +1,53 @@
+Native/Sources/FoundationExports/ElementOperations.swift
+  s_24e7b9264e42f0::t_06bacebd8e4493 65-141
+  s_24e7b9264e42f0::t_b57d2802e6d0ef 1-64,142-171
+Tests/Integration/native-client.c
+  s_24e7b9264e42f0::t_d41b6084d415e4 5,15-26
+  s_24e7b9264e42f0::t_ea2f5d95885aba 9,54-59,61-78
+  s_24e7b9264e42f0::t_0001d4bb247c27 40-53
+Native/Sources/FoundationExports/ElementIO.swift
+  s_24e7b9264e42f0::t_06bacebd8e4493 17-252,258,292
+  s_24e7b9264e42f0::t_1cd717b94c1190 1-16,253-257,259-291
+Native/Sources/FoundationExports/Elements.swift
+  s_24e7b9264e42f0::t_06bacebd8e4493 79
+  s_24e7b9264e42f0::t_22a3f29dfdc17a 30-36,39,75
+Tests/Integration/native.sh
+  s_24e7b9264e42f0::t_ea2f5d95885aba 16
+Native/Sources/FoundationExports/Streams.swift
+  s_24e7b9264e42f0::t_06bacebd8e4493 13-153
+  s_24e7b9264e42f0::t_26b5b101a01a76 1-12,154-179
+Native/Sources/FoundationABI/Bridge.c
+  s_24e7b9264e42f0::t_65427c0219755c 13-18,20-22,29-33,45,53,58,155-156
+Native/Sources/FoundationABI/include/Bridge.h
+  s_24e7b9264e42f0::t_19b9dff80a9c22 9-11,22-28
+Native/Sources/FoundationExports/Conversion.swift
+  s_24e7b9264e42f0::t_50528785d17b8a 1-58
+Native/Sources/FoundationExports/Nodes.swift
+  s_24e7b9264e42f0::t_2edb24c6f929a6 17,66,81,129,151
+README.md
+  s_882baa564187d8::t_6c62664f1d533c 46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f93e2fe88a389cb66888c6a002e6ae89ea203c9e",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    },
+    "s_882baa564187d8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a14-f1d5-7c03-bfd6-9f6abbf60a9b",
+        "model": "unknown"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
