@@ -41,6 +41,23 @@ final class WireTests: XCTestCase {
         crc.update("123456789".utf8)
         XCTAssertEqual(crc.value, 0xcbf43926)
     }
+    func testCRCBatchMatchesByteUpdates() {
+        let bytes = Data((0..<513).map { UInt8(truncatingIfNeeded: $0 * 31) })
+        var expected = CRC32()
+        expected.update(bytes.lazy)
+        for split in 0...17 {
+            var crc = CRC32()
+            crc.update(bytes.prefix(split))
+            crc.update(bytes.dropFirst(split))
+            XCTAssertEqual(crc.value, expected.value)
+        }
+        let large = Data(repeating: 0xAB, count: 64 * 1024 + 9).dropFirst()
+        expected = CRC32()
+        expected.update(large.lazy)
+        var crc = CRC32()
+        crc.update(large)
+        XCTAssertEqual(crc.value, expected.value)
+    }
     func testRecoveryStaysWithinParentAndReportsSkippedBytes() throws {
         let leaf = try EBMLWriter.value(0x81, .unsigned(7))
         let damaged = Data([0, 0x81, 0xFE, 0])
