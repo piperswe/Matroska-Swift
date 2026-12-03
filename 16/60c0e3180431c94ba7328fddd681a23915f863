@@ -1,0 +1,35 @@
+.github/workflows/ci.yml
+  s_24e7b9264e42f0::t_15c03228c1955b 37-39
+README.md
+  s_24e7b9264e42f0::t_950dad27d98e69 61
+Sources/Matroska2/AudioFrameTiming.swift
+  s_24e7b9264e42f0::t_8849a16d580451 1-52
+Sources/Matroska2/Block.swift
+  s_24e7b9264e42f0::t_ea4487b81d4f39 74-87
+Sources/Matroska2/Tracks.swift
+  s_24e7b9264e42f0::t_0f06258d622490 14,59-64,67
+Sources/ToolSupport/Clean.swift
+  s_24e7b9264e42f0::t_1c77219cdacdb4 225-232,234-237,247,252,257-265,272,280-282
+Sources/ToolSupport/Remux.swift
+  s_24e7b9264e42f0::t_7066a5a93ab2e0 1-142
+Sources/VorbisTiming/VorbisTiming.swift
+  s_24e7b9264e42f0::t_f930d1148a9bea 34-41
+Tests/Integration/historical.sh
+  s_24e7b9264e42f0::t_2f4a9cf2f4a8bd 1-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1660c0e3180431c94ba7328fddd681a23915f863",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
