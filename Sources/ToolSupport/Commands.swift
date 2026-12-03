@@ -7,9 +7,15 @@ public enum MatroskaCommand {
                            stdout: (String) -> Void = { FileHandle.standardOutput.write(Data($0.utf8)) },
                            stderr: (String) -> Void = { FileHandle.standardError.write(Data($0.utf8)) }) -> Int32 {
         let args = arguments
+        let switches = command == "mkparts" ? args.map { $0.lowercased() } : args
+        if command == "mkparts" {
+            for argument in args.dropLast() where !["--quiet", "--split", "--help", "--version"].contains(argument.lowercased()) {
+                stderr("Unknown parameter '\(argument)'\r\n")
+            }
+        }
         if let help = helpMessages[command] {
-            if args.isEmpty || args.contains("--help") { stderr(help); return -1 }
-            if args.contains("--version") { stderr(String(help.prefix { $0 != "\r" && $0 != "\r\n" }) + "\r\n"); return 0 }
+            if args.isEmpty || switches.contains("--help") { stderr(help); return -1 }
+            if switches.contains("--version") { stderr(String(help.prefix { $0 != "\r" && $0 != "\r\n" }) + "\r\n"); return 0 }
         }
         do {
             switch command {
@@ -61,23 +67,11 @@ public enum MatroskaCommand {
                     }
                     return status
                 }
-                let doc = try MatroskaDocument(file, recovering: true)
-                var pairs: [(IndexedElement, IndexedElement)] = []
-                var head: IndexedElement?
-                for item in doc.roots {
-                    if item.id == Schema.header { head = item }
-                    else if item.id == 0x18538067, let header = head { pairs.append((header, item)); head = nil }
+                guard switches.contains("--split") else {
+                    stderr("Only the --split option is supported for the moment\r\n")
+                    return -3
                 }
-                if pairs.isEmpty { stderr("\rERR003: No segment found in \(path)\r\n"); return -3 }
-                if pairs.count == 1 { stderr("\rWRN003: Only one segment found in \(path), do nothing\r\n"); return -3 }
-                for (index, pair) in pairs.enumerated() {
-                    let ext = url.pathExtension, base = url.deletingPathExtension().lastPathComponent
-                    let name = ext.isEmpty ? "\(index).\(base)" : "\(base).\(index).\(ext)"
-                    try writeFile(url.deletingLastPathComponent().appendingPathComponent(name)) { output in
-                        try doc.copy(pair.0, to: output)
-                        try doc.copy(pair.1, to: output)
-                    }
-                }
+                return try splitParts(file: file, url: url, path: path, quiet: switches.contains("--quiet"), emit: stderr)
             case "mkclean": try clean(arguments: args, diagnostic: stderr)
             default: return 1
             }

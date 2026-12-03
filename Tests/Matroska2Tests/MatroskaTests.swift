@@ -119,6 +119,34 @@ final class MatroskaTests: XCTestCase {
         XCTAssertTrue(issues.contains { $0.code == 0xA2 })
     }
 
+    func testSplitDiagnosticsAndExtensionlessNames() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let bytes = try Data(contentsOf: fixture)
+        let document = try MatroskaDocument(MemorySource(bytes))
+        let header = try XCTUnwrap(document.roots.first)
+        let combined = directory.appendingPathComponent("recording")
+        try (bytes.prefix(Int(header.end)) + bytes + bytes).write(to: combined)
+        var diagnostic = ""
+        func split() -> Int32 {
+            diagnostic = ""
+            return MatroskaCommand.run("mkparts", arguments: ["--quiet", "--split", combined.path],
+                                       stderr: { diagnostic += $0 })
+        }
+        XCTAssertEqual(split(), -3)
+        XCTAssertTrue(diagnostic.contains("Found a new EBML header at \(header.end) instead of a segment after EBML Header at 0"))
+        for name in ["0.recording", "1.recording"] {
+            XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent(name)), bytes)
+        }
+        let blocked = directory.appendingPathComponent("1.recording")
+        try FileManager.default.removeItem(at: blocked)
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: false)
+        XCTAssertEqual(split(), -5)
+        XCTAssertTrue(diagnostic.contains("ERR005: Could not open file \"\(blocked.path)\" for writing"))
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: directory.path).contains { $0.hasPrefix(".matroska-") })
+    }
+
     func testCLI() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -140,7 +168,11 @@ final class MatroskaTests: XCTestCase {
         let original = try Data(contentsOf: fixture)
         let combined = directory.appendingPathComponent("both.mkv")
         try (original + original).write(to: combined)
-        XCTAssertEqual(run("mkparts", ["--split",combined.path]), 0, err)
+        XCTAssertEqual(run("mkparts", [combined.path]), -3)
+        XCTAssertEqual(err, "Only the --split option is supported for the moment\r\n")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), ["both.mkv"])
+        XCTAssertEqual(run("mkparts", ["--SPLIT", "--QUIET", combined.path]), 0, err)
+        XCTAssertEqual(err, "")
         for i in 0..<2 {
             XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent("both.\(i).mkv")),original)
         }
