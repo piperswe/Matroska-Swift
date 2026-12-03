@@ -1,0 +1,13 @@
+# Generated with foundation-source mkclean at d69761114b79c1dfcb2226ceca84452835e745c3
+"pcm.mka" "" 466 7c1fe36b6f6523de09199b49dfa86934
+"pcm.mka" "--unsafe" 417 a637fcee7da4f22d3fa4812c4709ac96
+"pcm.mka" "--keep-cues" 466 7c1fe36b6f6523de09199b49dfa86934
+"pcm.mka" "--no-optimize" 466 7c1fe36b6f6523de09199b49dfa86934
+"pcm.mka" "--optimize" 458 db60d0aa4b4ad1ffdb14640c9d49b453
+"pcm.mka" "--optimize_nv" 458 db60d0aa4b4ad1ffdb14640c9d49b453
+"pcm.mka" "--doctype 2" 466 7c1fe36b6f6523de09199b49dfa86934
+"pcm.mka" "--doctype 3" 466 20c9bcbc3bdb46bbe4047a52a2dad0f2
+"pcm.mka" "--doctype 6" 466 98c1a8d6a26002af36c96b0d49983736
+"pcm.mka" "--doctype 7" 466 f985c03aa63ddc6d92964b5dbe348260
+"pcm.mka" "--optimize --compalgo 0" 458 db60d0aa4b4ad1ffdb14640c9d49b453
+"pcm.mka" "--unsafe --optimize" 409 8630b2fde8a04aed758a8325ae930e2d

@@ -40,7 +40,7 @@ public enum MatroskaCommand {
                         stderr("\rERR003: EBML head not found! Are you sure it's a matroska/webm file?\r\n")
                         return -3
                     }
-                    let doc = try MatroskaDocument(file)
+                    let doc = try MatroskaDocument(file, recovering: true)
                     let issues = try doc.validate(options)
                     for issue in issues { stderr("\r" + issue.description + "\r\n") }
                     if args.contains("--details") {
@@ -51,7 +51,7 @@ public enum MatroskaCommand {
                     if !args.contains("--quiet") && issues.allSatisfy({ $0.severity != .error }) { stderr("The file appears to be valid.\r\n") }
                     return issues.reduce(0) { $1.severity == .error ? $0 | -Int32($1.code) : $0 }
                 }
-                let doc = try MatroskaDocument(file)
+                let doc = try MatroskaDocument(file, recovering: true)
                 var pairs: [(IndexedElement, IndexedElement)] = []
                 var head: IndexedElement?
                 for item in doc.roots {

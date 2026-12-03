@@ -17,11 +17,13 @@ public final class IndexedElement {
 public struct MatroskaDocument {
     public let reader: EBMLReader
     public let roots: [IndexedElement]
-    public init(_ source: any ByteSource) throws {
+    public let skippedRegions: [Range<UInt64>]
+    public init(_ source: any ByteSource, recovering: Bool = false) throws {
         reader = EBMLReader(source, schema: Matroska.schema)
         var roots: [IndexedElement] = []
         var stack: [IndexedElement] = []
-        try reader.scan { event in
+        var skipped: [Range<UInt64>] = []
+        try reader.scan(recovering: recovering, knownChildrenOnlyIn: [0x1F43B675, 0xA0], onSkipped: { skipped.append($0) }) { event in
             switch event {
             case .begin(let header), .leaf(let header):
                 let item = IndexedElement(header)
@@ -31,6 +33,7 @@ public struct MatroskaDocument {
             }
         }
         self.roots = roots
+        skippedRegions = skipped
     }
     public func value(_ node: IndexedElement) throws -> ElementValue {
         try ElementValue(bytes: reader.payload(of: node.header), kind: reader.schema.elements[node.id]?.kind ?? .binary)

@@ -41,6 +41,26 @@ final class WireTests: XCTestCase {
         crc.update("123456789".utf8)
         XCTAssertEqual(crc.value, 0xcbf43926)
     }
+    func testRecoveryStaysWithinParentAndReportsSkippedBytes() throws {
+        let leaf = try EBMLWriter.value(0x81, .unsigned(7))
+        let damaged = Data([0, 0x81, 0xFE, 0])
+        let first = try EBMLWriter.element(0xA0, damaged + leaf + Data([0, 0]))
+        let data = try first + EBMLWriter.element(0xA0, leaf)
+        let schema = Schema([.init(0xA0, "Root", .master), .init(0x81, "Value", .uinteger, parent: 0xA0)])
+        let reader = EBMLReader(MemorySource(data), schema: schema)
+        XCTAssertThrowsError(try reader.scan { _ in })
+        var skipped: [Range<UInt64>] = [], leaves: [UInt64] = [], ends: [UInt64] = []
+        try reader.scan(recovering: true, onSkipped: { skipped.append($0) }) { event in
+            switch event {
+            case .leaf(let item): leaves.append(item.position)
+            case .end(_, let end): ends.append(end)
+            case .begin: break
+            }
+        }
+        XCTAssertEqual(skipped, [2..<6, 9..<11])
+        XCTAssertEqual(leaves, [6, 13])
+        XCTAssertEqual(ends, [11, 16])
+    }
     func testShortReadsAndLargeOffsets() throws {
         struct Sparse: ByteSource {
             let length: UInt64

@@ -34,8 +34,11 @@ extension MatroskaDocument {
             if try unsigned(header[0x42F2], default: 4) != 4 { try report(6, "Unsupported EBML maximum ID length") }
             if try unsigned(header[0x42F3], default: 8)! > 8 { try report(7, "Unsupported EBML maximum size length") }
             if !["matroska", "webm"].contains(type) { try report(8, "The EBML doctype is not supported: \(type)") }
+            let profile = options.divX ? "matroska+DivX" : (type == "webm" ? type : "matroska v\(version)")
+            var voidBytes: UInt64 = 0
             let schema = reader.schema
             func inspect(_ node: IndexedElement, parent: IndexedElement?) throws {
+                if node.id == 0xEC { voidBytes += node.end - node.header.position }
                 guard let definition = schema.elements[node.id] else {
                     try report(12, "Unknown element at \(node.header.position)", .warning)
                     return
@@ -58,10 +61,10 @@ extension MatroskaDocument {
                         let active = version >= child.minimumVersion && (child.maximumVersion.map { version <= $0 } ?? true)
                             && (type != "webm" || child.webM)
                         if n > 0 && !active && !(options.divX && child.divX) {
-                            try report(0x201, "\(child.name) is outside document profile")
+                            try report(0x201, "Invalid '\(child.name)' for profile '\(profile)' in \(definition.name) at \(node.header.position)")
                         }
                         if active, n < child.minimumCount, child.defaultValue == nil {
-                            try report(0x200, "Missing \(child.name) in \(definition.name)")
+                            try report(0x200, "Missing element '\(child.name)' in \(definition.name) at \(node.header.position)")
                         }
                         if let max = child.maximumCount, n > max { try report(0x202, "Too many \(child.name) elements") }
                     }
@@ -76,18 +79,53 @@ extension MatroskaDocument {
                 let clusters = segment.children.filter { $0.id == 0x1F43B675 }
                 let trackEntries = (segment[0x1654AE6B]?.children ?? []).filter { $0.id == 0xAE }
                 var numbers: Set<UInt64> = []
+                var video: Set<UInt64> = []
+                var unlaced: Set<UInt64> = []
+                var seen: Set<UInt64> = []
                 for entry in trackEntries {
-                    if let n = try unsigned(entry[0xD7]) { numbers.insert(n) }
+                    if let n = try unsigned(entry[0xD7]) {
+                        numbers.insert(n)
+                        if try unsigned(entry[0x83]) == 1 { video.insert(n) }
+                        if try unsigned(entry[0x9C], default: 1) == 0 { unlaced.insert(n) }
+                    }
                     if try unsigned(entry[0x83]) == 1 && entry[0xE0] == nil { try report(0xE0, "Video track is missing a Video element") }
                     if try unsigned(entry[0x83]) == 2 && entry[0xE1] == nil { try report(0x309, "Audio track has no audio settings") }
                 }
+                if !options.live && segment[0x114D9B74] == nil { try report(0x801, "The segment has no SeekHead section", .warning) }
+                var previousTime: UInt64?
                 for cluster in clusters {
+                    var initialNonKeyframes = Set<UInt64>()
+                    var keyframes = Set<UInt64>()
+                    if let time = try unsigned(cluster[0xE7]) {
+                        if let previousTime, previousTime >= time && !video.isEmpty {
+                            try report(0xC2, "The timestamp of the Cluster at \(cluster.header.position) is not incrementing (may be intentional)", .warning)
+                        }
+                        previousTime = time
+                    }
                     if cluster[0xE7] == nil { try report(0xC1, "Cluster at \(cluster.header.position) has no timestamp") }
                     for child in cluster.children {
                         guard let item = child.id == 0xA3 ? child : child[0xA1] else { continue }
-                        let prefix = try reader.source.exactly(at: item.header.dataPosition, count: Int(min(8, item.header.size ?? 0)))
-                        let number = try VInt(prefix).value
-                        if !numbers.contains(number) { try report(0xB2, "Block at \(item.header.position) is using an unknown track #\(number)") }
+                        let prefix = try reader.source.exactly(at: item.header.dataPosition, count: Int(min(11, item.header.size ?? 0)))
+                        guard let field = try? VInt(prefix), prefix.count >= field.width + 3 else {
+                            try report(0xB2, "Invalid Block header at \(item.header.position)")
+                            continue
+                        }
+                        let number = field.value, flags = prefix[field.width+2]
+                        seen.insert(number)
+                        if !numbers.contains(number) {
+                            try report(0xB2, "Block at \(item.header.position) is using an unknown track #\(number)")
+                        }
+                        if flags & 6 != 0 && unlaced.contains(number) {
+                            try report(0xB0, "Block at \(item.header.position) track #\(number) is laced but the track is not")
+                        }
+                        if video.contains(number) {
+                            let key = item.id == 0xA3 ? flags & 128 != 0 : child[0xFB] == nil
+                            if key { keyframes.insert(number) }
+                            else if !keyframes.contains(number) { initialNonKeyframes.insert(number) }
+                        }
+                    }
+                    for n in initialNonKeyframes.intersection(keyframes).sorted() {
+                        try report(0xC0, "First Block for video track #\(n) in Cluster at \(cluster.header.position) is not a keyframe", .warning)
                     }
                 }
                 let destinations = Dictionary(uniqueKeysWithValues: segment.children.map { ($0.header.position - segment.header.dataPosition, $0.id) })
@@ -104,8 +142,12 @@ extension MatroskaDocument {
                         }
                     }
                 }
-                if !options.live && segment[0x1C53BB6B] == nil { try report(0x800, "The Segment has no Cues", .warning) }
+                if !options.live && clusters.count > 1 && segment[0x1C53BB6B] == nil {
+                    try report(0x800, "The segment has Clusters but no Cues section (bad for seeking)", .warning)
+                }
+                for n in numbers.subtracting(seen).sorted() { try report(0xB8, "Track #\(n) is defined but has no frame", .warning) }
             }
+            if voidBytes > 4096 { try report(0xD0, "There are \(voidBytes) bytes of void data\r\n", .warning) }
         } catch Stop.first {}
         return issues
     }

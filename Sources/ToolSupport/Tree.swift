@@ -10,7 +10,7 @@ func printTree(source: any ByteSource, matroska: Bool, positions: Bool, emit: (S
     date.dateFormat = "yyyy-MM-dd HH:mm:ss"
     emit(matroska ? "Matroska Stream: (master)\r\n" : "EBMLHead: (master) [-1 bytes]\r\n")
     var depth = 0
-    try reader.scan { event in
+    try reader.scan(recovering: true) { event in
         let header: ElementHeader
         let text: String
         switch event {
@@ -39,7 +39,7 @@ func printTree(source: any ByteSource, matroska: Bool, positions: Bool, emit: (S
                     case .float32(let n): text = String(format: "%f", Double(n))
                     case .float64(let n): text = String(format: "%f", n)
                     case .date(let ns): text = date.string(from: EBMLDate(nanoseconds: ns).date) + (matroska ? " UTC" : "")
-                    case .string(let s): text = "'\(s)'"
+                    case .string(let s): text = matroska ? "'\(s)'" : s
                     case .binary: throw CoreError.invalidData
                     }
                 }
@@ -52,7 +52,7 @@ func printTree(source: any ByteSource, matroska: Bool, positions: Bool, emit: (S
             }
         }
         let name = reader.schema.elements[header.id]?.name ?? "DummyElement"
-        emit(String(repeating: "+ ", count: depth) + name + ": " + text
+        emit(String(repeating: "+ ", count: matroska ? depth : max(0, depth - 1)) + name + ": " + text
             + (positions ? " at \(header.position)" : "") + "\r\n")
         if case .begin = event { depth += 1 }
     }

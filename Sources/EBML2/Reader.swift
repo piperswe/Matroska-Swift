@@ -31,7 +31,8 @@ public struct EBMLReader {
     }
 
     /// Scans headers in document order; leaf payloads remain in the source until requested.
-    public func scan(maxDepth: Int = 64, _ visit: (ElementEvent) throws -> Void) throws {
+    public func scan(maxDepth: Int = 64, recovering: Bool = false,
+                     knownChildrenOnlyIn: Set<UInt32> = [], onSkipped: (Range<UInt64>) throws -> Void = { _ in }, _ visit: (ElementEvent) throws -> Void) throws {
         var offset: UInt64 = 0
         var stack: [(element: ElementHeader, limit: UInt64)] = []
         while offset < source.length {
@@ -39,7 +40,30 @@ public struct EBMLReader {
                 stack.removeLast()
                 try visit(.end(frame.element, offset))
             }
-            let next = try header(at: offset, before: stack.last?.limit ?? source.length)
+            let limit = stack.last?.limit ?? source.length
+            let next: ElementHeader
+            do {
+                next = try header(at: offset, before: limit)
+                if recovering {
+                    let definition = schema.elements[next.id]
+                    guard validSize(next, definition) else { throw WireError("Invalid element size", at: offset) }
+                    if let parent = stack.last, knownChildrenOnlyIn.contains(parent.element.id) {
+                        let closesUnknownParent = parent.element.size == nil && definition != nil
+                        guard definition != nil, closesUnknownParent || schema.allows(next.id, under: parent.element.id) else {
+                            throw WireError("Unexpected child", at: offset)
+                        }
+                    }
+                }
+            } catch {
+                guard recovering else { throw error }
+                let parents = stack.reversed().prefix { $0.element.size == nil }
+                let allowed = parents.map { $0.element.id } + stack.reversed().dropFirst(parents.count).prefix(1).map { $0.element.id }
+                let resumed = try resynchronize(after: offset, before: limit, parents: allowed,
+                                                   rootAllowed: parents.count == stack.count)
+                try onSkipped(offset..<resumed)
+                offset = resumed
+                continue
+            }
             while let frame = stack.last, frame.element.size == nil, !schema.allows(next.id, under: frame.element.id),
                   schema.allows(next.id, under: nil) || stack.dropLast().contains(where: { schema.allows(next.id, under: $0.element.id) }) {
                 stack.removeLast()
@@ -58,6 +82,39 @@ public struct EBMLReader {
             }
         }
         for frame in stack.reversed() { try visit(.end(frame.element, offset)) }
+    }
+
+    private func validSize(_ element: ElementHeader, _ definition: ElementDefinition?) -> Bool {
+        guard let size = element.size else { return definition?.kind == .master }
+        if let fixed = definition?.fixedSize { return size == UInt64(fixed) }
+        switch definition?.kind {
+        case .integer, .uinteger: return size <= 8
+        case .date: return size == 0 || size == 8
+        case .float: return size == 0 || size == 4 || size == 8
+        default: return true
+        }
+    }
+
+    private func resynchronize(after position: UInt64, before limit: UInt64, parents: [UInt32], rootAllowed: Bool) throws -> UInt64 {
+        // Search in chunks so padding and damaged payloads do not cause a seek per byte.
+        let candidates = schema.elements.keys.filter { id in
+            (rootAllowed && schema.allows(id, under: nil)) || parents.contains { schema.allows(id, under: $0) }
+        }
+        let ids = Set(candidates)
+        let prefixes = Set(candidates.map { id in UInt8(truncatingIfNeeded: id >> (((31 - id.leadingZeroBitCount) / 8) * 8)) })
+        var start = position + 1
+        while start < limit {
+            let bytes = try source.exactly(at: start, count: Int(min(65536, limit - start)))
+            for index in bytes.indices where prefixes.contains(bytes[index]) {
+                let absolute = start + UInt64(index - bytes.startIndex)
+                if let item = try? header(at: absolute, before: limit), ids.contains(item.id),
+                   validSize(item, schema.elements[item.id]) {
+                    return absolute
+                }
+            }
+            start += UInt64(bytes.count)
+        }
+        return limit
     }
 
     public func payload(of element: ElementHeader, limit: Int = 16 * 1024 * 1024) throws -> Data {

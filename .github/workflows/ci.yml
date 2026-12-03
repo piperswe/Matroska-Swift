@@ -21,6 +21,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y xsltproc zlib1g-dev
       - run: swift test
       - run: swift test -c release
+      - name: Compare cleaner outputs with upstream sizes and MD5s
+        run: swift run -c release mkcleanreg Tests/Reference/pcm.mkc --quiet --corpus Tests/Matroska2Tests/Fixtures
       - run: swift build -c release --package-path Native
       - name: Test public C clients and schema generators
         shell: bash
