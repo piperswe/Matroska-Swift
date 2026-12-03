@@ -49,6 +49,13 @@ extension MatroskaDocument {
                     var counts: [UInt32: Int] = [:]
                     for child in node.children {
                         counts[child.id, default: 0] += 1
+                        if let rule = schema.elements[child.id], rule.parent == node.id {
+                            let allowed = version >= rule.minimumVersion && (rule.maximumVersion.map { version <= $0 } ?? true)
+                                && (type != "webm" || rule.webM)
+                            if !allowed && !(options.divX && rule.divX) {
+                                try report(0x201, "Invalid '\(rule.name)' for profile '\(profile)' in \(definition.name) at \(node.header.position)")
+                            }
+                        }
                         if child.id == 0xBF {
                             if try !reader.checksum(of: node.header, endingAt: node.end, excluding: child.header) {
                                 try report(12, "\(definition.name) has an invalid CheckSum")
@@ -60,9 +67,6 @@ extension MatroskaDocument {
                         let n = counts[child.id] ?? 0
                         let active = version >= child.minimumVersion && (child.maximumVersion.map { version <= $0 } ?? true)
                             && (type != "webm" || child.webM)
-                        if n > 0 && !active && !(options.divX && child.divX) {
-                            try report(0x201, "Invalid '\(child.name)' for profile '\(profile)' in \(definition.name) at \(node.header.position)")
-                        }
                         if active, n < child.minimumCount, child.defaultValue == nil {
                             try report(0x200, "Missing element '\(child.name)' in \(definition.name) at \(node.header.position)")
                         }
@@ -92,11 +96,24 @@ extension MatroskaDocument {
                     if try unsigned(entry[0x83]) == 2 && entry[0xE1] == nil { try report(0x309, "Audio track has no audio settings") }
                 }
                 if !options.live && segment[0x114D9B74] == nil { try report(0x801, "The segment has no SeekHead section", .warning) }
+                struct CueTarget: Hashable {
+                    let track, time: UInt64
+                }
+                var pending = Set<CueTarget>()
+                for point in segment[0x1C53BB6B]?.children ?? [] where point.id == 0xBB {
+                    if let time = try unsigned(point[0xB3]) {
+                        for position in point.children where position.id == 0xB7 {
+                            if let track = try unsigned(position[0xF7]) { pending.insert(CueTarget(track: track, time: time)) }
+                        }
+                    }
+                }
+                var unknownBlocks: [(UInt64, UInt64)] = []
                 var previousTime: UInt64?
                 for cluster in clusters {
                     var initialNonKeyframes = Set<UInt64>()
                     var keyframes = Set<UInt64>()
-                    if let time = try unsigned(cluster[0xE7]) {
+                    let clusterTime = try unsigned(cluster[0xE7])
+                    if let time = clusterTime {
                         if let previousTime, previousTime >= time && !video.isEmpty {
                             try report(0xC2, "The timestamp of the Cluster at \(cluster.header.position) is not incrementing (may be intentional)", .warning)
                         }
@@ -111,9 +128,17 @@ extension MatroskaDocument {
                             continue
                         }
                         let number = field.value, flags = prefix[field.width+2]
+                        if let clusterTime {
+                            let delta = Int16(bitPattern: UInt16(prefix[field.width]) << 8 | UInt16(prefix[field.width + 1]))
+                            let (time, overflow) = delta >= 0 ? clusterTime.addingReportingOverflow(UInt64(delta))
+                                : clusterTime.subtractingReportingOverflow(UInt64(delta.magnitude))
+                            if !overflow { pending.remove(CueTarget(track: number, time: time)) }
+                        }
                         seen.insert(number)
                         if !numbers.contains(number) {
-                            try report(0xB2, "Block at \(item.header.position) is using an unknown track #\(number)")
+                            let name = item.id == 0xA3 ? "SimpleBlock" : "Block"
+                            try report(0xC3, "Unknown track #\(number) in Cluster at \(cluster.header.position) in \(name) at \(item.header.position)")
+                            unknownBlocks.append((item.header.position, number))
                         }
                         if flags & 6 != 0 && unlaced.contains(number) {
                             try report(0xB0, "Block at \(item.header.position) track #\(number) is laced but the track is not")
@@ -128,6 +153,10 @@ extension MatroskaDocument {
                         try report(0xC0, "First Block for video track #\(n) in Cluster at \(cluster.header.position) is not a keyframe", .warning)
                     }
                 }
+                for (position, number) in unknownBlocks {
+                    try report(0xB2, "Block at \(position) is using an unknown track #\(number)")
+                }
+                let tick = try unsigned(segment[0x1549A966]?[0x2AD7B1], default: 1_000_000)!
                 let destinations = Dictionary(uniqueKeysWithValues: segment.children.map { ($0.header.position - segment.header.dataPosition, $0.id) })
                 for entry in segment.children.filter({ $0.id == 0x114D9B74 }).flatMap(\.children) where entry.id == 0x4DBB {
                     if let position = try unsigned(entry[0x53AC]), let target = entry[0x53AB] {
@@ -137,6 +166,13 @@ extension MatroskaDocument {
                 }
                 for cue in segment[0x1C53BB6B]?.children ?? [] {
                     for position in cue.children where position.id == 0xB7 {
+                        if let time = try unsigned(cue[0xB3]), let track = try unsigned(position[0xF7]),
+                           !clusters.isEmpty && pending.contains(CueTarget(track: track, time: time)) {
+                            let product = time.multipliedFullWidth(by: tick)
+                            guard product.high < 1_000_000 else { throw CoreError.limitExceeded }
+                            let ms = UInt64(1_000_000).dividingFullWidth(product).quotient
+                            try report(0x312, "CueEntry Track #\(track) and timestamp \(ms) ms not found")
+                        }
                         if let offset = try unsigned(position[0xF1]), destinations[offset] != 0x1F43B675 {
                             try report(0x312, "Cue does not point to a Cluster")
                         }

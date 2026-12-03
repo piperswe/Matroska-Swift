@@ -68,7 +68,7 @@ final class MatroskaTests: XCTestCase {
             XCTAssertEqual(run("mkclean", ["--regression"] + flags + [fixture.path,result.path]), 0, err)
             XCTAssertEqual(try Data(contentsOf: result), bytes)
             XCTAssertEqual(run("mkvalidator", ["--no-warn",result.path]), 0, err)
-            let doc = try MatroskaDocument(MemorySource(bytes)), segment = try XCTUnwrap(doc.roots.last)
+            let doc = try MatroskaDocument(MemorySource(bytes), recovering: flags.contains("--live")), segment = try XCTUnwrap(doc.roots.last)
             let track = try XCTUnwrap(doc.tracks(in: segment).first)
             let blocks = segment.children.filter { $0.id == 0x1F43B675 }.flatMap(\.children).filter { $0.id == 0xA3 }
             XCTAssertEqual(try blocks.map { try track.decode(doc.block($0).frames[0]) },

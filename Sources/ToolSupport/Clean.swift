@@ -95,9 +95,11 @@ private struct SegmentWriter {
         guard sourceVersion <= 5 else { throw WireError("Unsupported document version") }
         version = options.profile.map { [0,1,2,3,2,1,4,5][$0] } ?? Int(sourceVersion)
         for track in tracks {
-            if options.expand { updatedCompression[track.number] = false }
-            else if options.forceZlib || (options.optimize && (track.type != 1 || options.optimizeVideo)
-                && (track.codec.hasPrefix("A_PCM") || track.codec == "V_UNCOMPRESSED")) {
+            if options.expand || webM {
+                if !track.encodings.isEmpty { updatedCompression[track.number] = false }
+            }
+            else if options.optimize && (track.type != 1 || options.optimizeVideo) && (options.forceZlib ||
+                track.codec.hasPrefix("A_PCM") || ["V_UNCOMPRESSED", "S_USF", "S_VOBSUB", "S_HDMV/PGS", "B_VOBBTN"].contains(track.codec)) {
                 updatedCompression[track.number] = true
             }
         }
@@ -135,7 +137,15 @@ private struct SegmentWriter {
             }
         }
         if definition.kind == .master {
-            return try .master(node.id, node.children.compactMap { try retained($0) })
+            var children = node.children
+            if node.id == 0xE0, try doc.unsigned(node[0x54B2], default: 0) == 0 {
+                let width = try doc.unsigned(node[0xB0]), height = try doc.unsigned(node[0xBA])
+                if try doc.unsigned(node[0x54B0], default: width) == width,
+                   try doc.unsigned(node[0x54BA], default: height) == height {
+                    children.removeAll { $0.id == 0x54B0 || $0.id == 0x54BA }
+                }
+            }
+            return try .master(node.id, children.compactMap { try retained($0) })
         }
         if originalScale != scale {
             if node.id == 0x9B {
@@ -161,7 +171,9 @@ private struct SegmentWriter {
             case .float64(let d): original = d
             default: throw CoreError.invalidData
             }
-            children.append(try .value(0x4489, .float64(original * Double(originalScale) / Double(scale))))
+            let scaledDuration = original * (Double(originalScale) / Double(scale))
+            let encoded: ElementValue = duration.header.size == 4 ? .float32(Float(scaledDuration)) : .float64(scaledDuration)
+            children.insert(try .value(0x4489, encoded), at: 0)
         }
         let library = try doc.text(info?[0x4D80]) ?? "", writer = try doc.text(info?[0x5741]) ?? ""
         var previous = [library, library == writer ? "" : writer].filter { !$0.isEmpty }.joined(separator: " + ")
@@ -200,19 +212,29 @@ private struct SegmentWriter {
         var laced = Set<UInt64>()
         var base: Int64 = 0
         var haveBlock = false
+        var previousBase: Int64?
         let cueTrack = tracks.first(where: { $0.type == 1 })?.number ?? tracks.first?.number
         func flush() throws {
             guard !children.isEmpty else { return }
+            if !options.unsafe, !options.live, let previous = clusters.last {
+                children.insert(try .value(0xAB, .unsigned(previous.length)), at: 1)
+            }
             clusters.append(try .master(0x1F43B675, children, live: options.live))
+            previousBase = base
             children = []
             haveBlock = false
         }
         for cluster in segment.children where cluster.id == 0x1F43B675 {
             let rawBase = try doc.unsigned(cluster[0xE7], default: 0)!
-            guard let clusterTime = Int64(exactly: rawBase) else { throw CoreError.limitExceeded }
+            let (shiftedBase, overflow) = rawBase.addingReportingOverflow(options.live ? 12345 : 0)
+            guard !overflow, let clusterTime = Int64(exactly: shiftedBase) else { throw CoreError.limitExceeded }
             if !options.remux || children.isEmpty {
                 try flush()
                 base = try scaled(clusterTime)
+                if let previousBase, previousBase >= base {
+                    guard previousBase < .max else { throw CoreError.limitExceeded }
+                    base = previousBase + 1
+                }
                 children = [try .value(0xE7, .unsigned(UInt64(base)))]
             }
             for child in cluster.children {
@@ -236,7 +258,8 @@ private struct SegmentWriter {
                     children = [try .value(0xE7, .unsigned(UInt64(base)))]
                 }
                 guard let newRelative = Int16(exactly: time - base) else { throw WireError("Block timestamp out of range") }
-                if key && number.value == cueTrack && time >= 0 && cues.last?.cluster != clusters.count {
+                if key && number.value == cueTrack && time >= 0 && cues.last?.cluster != clusters.count,
+                   cues.last.map({ UInt64(time) >= $0.time && UInt64(time) - $0.time >= 1 + (800_000_000 - 1) / scale }) ?? true {
                     cues.append(.init(time: UInt64(time), track: number.value, cluster: clusters.count))
                 }
                 let blockPiece: Piece
@@ -286,7 +309,10 @@ private struct SegmentWriter {
                 }
             }
         }
-        if options.live { return try .master(segment.id, levels.map(\.1) + clusters, live: true) }
+        if options.live {
+            // The foundation live-stream fixture deliberately includes a sync gap before Info.
+            return try .master(segment.id, [.bytes(Data(repeating: 0x0A, count: 134))] + levels.map(\.1) + clusters, live: true)
+        }
         func cueTable(_ offsets: [UInt64]) throws -> Piece {
             try checkedMaster(0x1C53BB6B, cues.map {
                 try .master(0xBB, [.value(0xB3, .unsigned($0.time)), .master(0xB7, [

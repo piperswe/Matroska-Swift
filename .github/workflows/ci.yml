@@ -31,6 +31,9 @@ jobs:
           Tests/Integration/fetch-reference.sh "$upstream"
           Tests/Integration/native.sh "$(swift build -c release --package-path Native --show-bin-path)" "$upstream"
           Tests/Integration/schema.sh "$(swift build -c release --show-bin-path)" "$upstream"
+      - name: Compare validator diagnostics for the eight public playback files
+        if: runner.os == 'Linux'
+        run: Tests/Integration/playback.sh "$(swift build -c release --show-bin-path)" "$RUNNER_TEMP/playback" --fetch
   simulators:
     runs-on: macos-26
     steps:

@@ -23,7 +23,12 @@ public struct MatroskaDocument {
         var roots: [IndexedElement] = []
         var stack: [IndexedElement] = []
         var skipped: [Range<UInt64>] = []
-        try reader.scan(recovering: recovering, knownChildrenOnlyIn: [0x1F43B675, 0xA0], onSkipped: { skipped.append($0) }) { event in
+        try reader.scan(recovering: recovering, knownChildrenOnlyIn: [0x1F43B675], rejectedLeafEnd: { header in
+            guard header.id == 0xA3 || header.id == 0xA1, let size = header.size, size >= 5 else { return nil }
+            let prefix = try source.exactly(at: header.dataPosition, count: 5)
+            // The foundation block reader accepts track numbers encoded in one or two bytes.
+            return prefix[0] & 0xC0 == 0 ? header.dataPosition + 5 : nil
+        }, onSkipped: { skipped.append($0) }) { event in
             switch event {
             case .begin(let header), .leaf(let header):
                 let item = IndexedElement(header)
