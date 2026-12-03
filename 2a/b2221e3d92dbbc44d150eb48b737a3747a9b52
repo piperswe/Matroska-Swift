@@ -1,0 +1,37 @@
+.github/workflows/ci.yml
+  s_24e7b9264e42f0::t_fad07aeaeaf870 1-36
+Tests/Integration/fetch-reference.sh
+  s_24e7b9264e42f0::t_fad07aeaeaf870 1-10
+Native/Sources/FoundationExports/Elements.swift
+  s_24e7b9264e42f0::t_9683b3854162f9 6,12,21,42,44,48,50,52,56,58,60,62,64,66,68,70,75,77,86,88,93,103,105,109,124,126,128,136,142,149,158,168,174,178,185,189
+Native/Sources/FoundationExports/Strings.swift
+  s_24e7b9264e42f0::t_9683b3854162f9 5,13,17,24
+Native/Sources/FoundationExports/Nodes.swift
+  s_24e7b9264e42f0::t_9683b3854162f9 5-6,38,47,51,57,60,68,71,74,89,121,124,146,153,159,161,166,170
+Tests/Integration/schema.sh
+  s_24e7b9264e42f0::t_fad07aeaeaf870 1-21
+Tests/Reference/ebml_matroska.xml
+  s_24e7b9264e42f0::t_d23e078bc2a61e 1504-1506
+Native/Sources/FoundationExports/Wire.swift
+  s_24e7b9264e42f0::t_9683b3854162f9 6,19,25,30,34,42,48,55,62
+Tests/Integration/native.sh
+  s_24e7b9264e42f0::t_b267738b266ad2 9
+Tests/Integration/simulators.sh
+  s_24e7b9264e42f0::t_e755891243a858 1-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2ab2221e3d92dbbc44d150eb48b737a3747a9b52",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
