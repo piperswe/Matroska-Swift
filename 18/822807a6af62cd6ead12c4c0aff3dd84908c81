@@ -1,0 +1,53 @@
+.github/workflows/ci.yml
+  s_24e7b9264e42f0::t_6970d313fdc8a1 34-36
+Tests/Reference/playback.sha256
+  s_24e7b9264e42f0::t_e5fdc8dd4daf53 1-8
+Licenses/Regression.txt
+  s_24e7b9264e42f0::t_6970d313fdc8a1 1-13
+README.md
+  s_24e7b9264e42f0::t_5dd210ff5bd0e6 1-63
+Tests/Reference/validator.sha256
+  s_24e7b9264e42f0::t_e5fdc8dd4daf53 1-8
+Licenses/LZOkay.txt
+  s_24e7b9264e42f0::t_6970d313fdc8a1 1-19
+Tests/Integration/playback.sh
+  s_24e7b9264e42f0::t_e5fdc8dd4daf53 1-27
+LICENSE
+  s_24e7b9264e42f0::t_6970d313fdc8a1 3-4
+Licenses/Tremor.txt
+  s_24e7b9264e42f0::t_6970d313fdc8a1 1-28
+Sources/EBML2/Reader.swift
+  s_24e7b9264e42f0::t_ccf646bc935ce7 35-37,52,63-66,84-89,108,114-115,125-129
+Sources/Matroska2/Document.swift
+  s_24e7b9264e42f0::t_f9263e4e0749c0 26-31
+Sources/Matroska2/Validation.swift
+  s_24e7b9264e42f0::t_0022ef83619e55 52-58,99-110,115-116,131-136,139-141,156-159,169-175
+Sources/ToolSupport/Clean.swift
+  s_e332b8954813ef::t_21b30e63bb5784 98-102,140-148,174-176,215,219-221,223,229-230,234-237,261-262,312-315
+Tests/Matroska2Tests/MatroskaTests.swift
+  s_e332b8954813ef::t_f5d74a305eef6a 71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "18822807a6af62cd6ead12c4c0aff3dd84908c81",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    },
+    "s_e332b8954813ef": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239f7-df75-7d61-9794-188c8e772d5a",
+        "model": "unknown"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
