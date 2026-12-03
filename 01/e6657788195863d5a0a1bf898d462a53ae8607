@@ -1,0 +1,35 @@
+Native/Sources/FoundationABI/Bridge.c
+  s_24e7b9264e42f0::t_f28a44375d4dbc 170-180
+Native/Sources/FoundationExports/Arrays.swift
+  s_24e7b9264e42f0::t_f28a44375d4dbc 1-130,136,155,157,167,176,192,194,198,202,207,216,220,225
+  s_24e7b9264e42f0::t_5d72c4dca560c2 131-135,137-154,156,158-166,168-175,177-191,193,195-197,199-201,203-206,208-215,217-219,221-224
+Native/Sources/FoundationABI/include/Bridge.h
+  s_24e7b9264e42f0::t_f28a44375d4dbc 26-27
+  s_24e7b9264e42f0::t_58c7b95c093957 25
+Native/Sources/FoundationExports/ElementIO.swift
+  s_24e7b9264e42f0::t_705ad88fffad4e 203
+Native/Sources/FoundationExports/Elements.swift
+  s_24e7b9264e42f0::t_12b506d2a05913 118,120-123,129
+Native/Sources/FoundationExports/Nodes.swift
+  s_24e7b9264e42f0::t_0665543e57c8ac 86-88
+Tests/Integration/native-arrays.c
+  s_24e7b9264e42f0::t_c5d5844a973082 1-59
+Tests/Integration/native.sh
+  s_24e7b9264e42f0::t_ebb75dc0226ab6 17-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "01e6657788195863d5a0a1bf898d462a53ae8607",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
